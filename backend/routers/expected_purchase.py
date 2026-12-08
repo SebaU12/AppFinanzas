@@ -60,6 +60,20 @@ def get_expected_purchases(
     )
 
 
+@router.get("/simulate")
+def simulate_all_expected_purchases(db: Session = Depends(get_db)):
+    """
+    Simulate the combined financial impact of all unconverted expected purchases.
+
+    Returns a month-by-month projection comparing baseline spending vs spending
+    with all planned purchases included, using the following baseline logic:
+    - Has transaction history → avg of last 3 months of expense transactions
+    - No history, has budgets  → sum of budgets as proxy (first-month use case)
+    - Neither                  → 0 (shows raw purchase impact only)
+    """
+    return ExpectedPurchaseService.simulate_all(db)
+
+
 @router.get("/{purchase_id}", response_model=ExpectedPurchaseResponse)
 def get_expected_purchase(
     purchase_id: UUID,

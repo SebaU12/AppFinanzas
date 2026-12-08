@@ -1,78 +1,98 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 import { Users, Tag, DollarSign, Plus, Edit2, Trash2, Save, X } from 'lucide-react';
-import './Settings.css';
+
+const MONTHS = [
+  { value: '01', label: 'Enero' },  { value: '02', label: 'Febrero' },
+  { value: '03', label: 'Marzo' },  { value: '04', label: 'Abril' },
+  { value: '05', label: 'Mayo' },   { value: '06', label: 'Junio' },
+  { value: '07', label: 'Julio' },  { value: '08', label: 'Agosto' },
+  { value: '09', label: 'Septiembre' }, { value: '10', label: 'Octubre' },
+  { value: '11', label: 'Noviembre' },  { value: '12', label: 'Diciembre' },
+];
+const NOW = new Date();
+const RATE_YEARS = Array.from({ length: 5 }, (_, i) => NOW.getFullYear() - 2 + i);
+
+const EMPTY_CAT = { name: '', type: 'expense', is_personal: false, allows_credit: true, parent_id: null };
+
+function Badge({ variant, children }) {
+  const styles = {
+    income:  'bg-primary-subtle text-primary',
+    expense: 'bg-expense-subtle text-expense',
+    warning: 'bg-yellow-50 text-warning',
+    info:    'bg-blue-50 text-accent',
+  };
+  return (
+    <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${styles[variant] || styles.info}`}>
+      {children}
+    </span>
+  );
+}
+
+function Field({ label, hint, children }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="text-sm font-semibold text-text">{label}</label>
+      {children}
+      {hint && <p className="text-xs text-text-muted">{hint}</p>}
+    </div>
+  );
+}
 
 export default function Settings() {
   const [activeTab, setActiveTab] = useState('participants');
   const [participants, setParticipants] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [exchangeRates, setExchangeRates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Form states
-  const [editingParticipant, setEditingParticipant] = useState(null);
-  const [editingCategory, setEditingCategory] = useState(null);
-  const [exchangeRates, setExchangeRates] = useState([]);
+  // Participant form
   const [showParticipantForm, setShowParticipantForm] = useState(false);
-  const [showCategoryForm, setShowCategoryForm] = useState(false);
-  const [showExchangeRateForm, setShowExchangeRateForm] = useState(false);
-  const [editingExchangeRate, setEditingExchangeRate] = useState(null);
-  const [exchangeRateForm, setExchangeRateForm] = useState({ month: '', rate: '' });
+  const [editingParticipant, setEditingParticipant] = useState(null);
+  const [participantForm, setParticipantForm] = useState({ name: '', default_percentage: 50 });
 
-  const [participantForm, setParticipantForm] = useState({
-    name: '',
-    default_percentage: 50
-  });
+  // Category form — catFormState: null | { mode: 'new-root'|'new-sub'|'edit', parentId?, categoryId? }
+  const [catFormState, setCatFormState] = useState(null);
+  const [categoryForm, setCategoryForm] = useState(EMPTY_CAT);
 
-  const [categoryForm, setCategoryForm] = useState({
-    name: '',
-    type: 'expense',
-    is_personal: false,
-    allows_credit: true,
-    parent_id: null
-  });
+  // Exchange rate form
+  const [showRateForm, setShowRateForm] = useState(false);
+  const [editingRate, setEditingRate] = useState(null);
+  const [rateForm, setRateForm] = useState({ month: '', year: '', rate: '' });
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  useEffect(() => { loadData(); }, []);
 
   const loadData = async () => {
     try {
       setLoading(true);
       setError(null);
-      const [participantsData, categoriesData, ratesData] = await Promise.all([
+      const [p, c, r] = await Promise.all([
         api.getParticipants(),
         api.getCategories(),
         api.getExchangeRates(),
       ]);
-      setParticipants(participantsData);
-      setCategories(categoriesData);
-      setExchangeRates(ratesData);
+      setParticipants(p);
+      setCategories(c);
+      setExchangeRates(r);
     } catch (err) {
       setError('Error al cargar los datos de configuración');
-      console.error('Error:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  // Participant handlers
-  const handleAddParticipant = () => {
+  // ── Participants ──────────────────────────────────────────────────
+  const openAddParticipant = () => {
     setParticipantForm({ name: '', default_percentage: 50 });
     setEditingParticipant(null);
     setShowParticipantForm(true);
   };
-
-  const handleEditParticipant = (participant) => {
-    setParticipantForm({
-      name: participant.name,
-      default_percentage: participant.default_percentage
-    });
-    setEditingParticipant(participant);
+  const openEditParticipant = (p) => {
+    setParticipantForm({ name: p.name, default_percentage: p.default_percentage });
+    setEditingParticipant(p);
     setShowParticipantForm(true);
   };
-
   const handleSaveParticipant = async () => {
     try {
       if (editingParticipant) {
@@ -83,528 +103,485 @@ export default function Settings() {
       await loadData();
       setShowParticipantForm(false);
       setEditingParticipant(null);
-    } catch (err) {
-      alert('Error al guardar el participante: ' + err.message);
-    }
+    } catch (err) { alert('Error: ' + err.message); }
   };
-
   const handleDeleteParticipant = async (id) => {
-    if (window.confirm('¿Seguro que quieres eliminar este participante? Esta acción no se puede deshacer.')) {
-      try {
-        await api.deleteParticipant(id);
-        await loadData();
-      } catch (err) {
-        alert('Error al eliminar el participante: ' + err.message);
-      }
-    }
+    if (!window.confirm('¿Eliminar este participante? Esta acción no se puede deshacer.')) return;
+    try { await api.deleteParticipant(id); await loadData(); }
+    catch (err) { alert('Error: ' + err.message); }
   };
 
-  // Category handlers
-  const handleAddCategory = (parentId = null) => {
-    setCategoryForm({
-      name: '',
-      type: 'expense',
-      is_personal: false,
-      allows_credit: true,
-      parent_id: parentId
-    });
-    setEditingCategory(null);
-    setShowCategoryForm(true);
-  };
+  // ── Categories ────────────────────────────────────────────────────
+  const closeCatForm = () => setCatFormState(null);
 
-  const handleEditCategory = (category) => {
-    setCategoryForm({
-      name: category.name,
-      type: category.type,
-      is_personal: category.is_personal,
-      allows_credit: category.allows_credit,
-      parent_id: category.parent_id || null
-    });
-    setEditingCategory(category);
-    setShowCategoryForm(true);
+  const openAddRootCategory = () => {
+    setCategoryForm(EMPTY_CAT);
+    setCatFormState({ mode: 'new-root' });
   };
-
+  const openAddSubCategory = (parentId) => {
+    setCategoryForm({ ...EMPTY_CAT, parent_id: parentId });
+    setCatFormState({ mode: 'new-sub', parentId });
+  };
+  const openEditCategory = (c) => {
+    setCategoryForm({ name: c.name, type: c.type, is_personal: c.is_personal, allows_credit: c.allows_credit, parent_id: c.parent_id || null });
+    setCatFormState({ mode: 'edit', categoryId: c.id, parentId: c.parent_id || null });
+  };
   const handleSaveCategory = async () => {
     try {
-      if (editingCategory) {
-        await api.updateCategory(editingCategory.id, categoryForm);
+      if (catFormState?.mode === 'edit') {
+        await api.updateCategory(catFormState.categoryId, categoryForm);
       } else {
         await api.createCategory(categoryForm);
       }
       await loadData();
-      setShowCategoryForm(false);
-      setEditingCategory(null);
-    } catch (err) {
-      alert('Error al guardar la categoría: ' + err.message);
-    }
+      setCatFormState(null);
+    } catch (err) { alert('Error: ' + err.message); }
   };
-
   const handleDeleteCategory = async (id) => {
-    if (window.confirm('¿Seguro que quieres eliminar esta categoría? Esto puede afectar transacciones existentes.')) {
-      try {
-        await api.deleteCategory(id);
-        await loadData();
-      } catch (err) {
-        alert('Error al eliminar la categoría: ' + err.message);
-      }
-    }
+    if (!window.confirm('¿Eliminar esta categoría? Esto puede afectar transacciones existentes.')) return;
+    try { await api.deleteCategory(id); await loadData(); }
+    catch (err) { alert('Error: ' + err.message); }
   };
 
-  // Exchange Rate handlers
-  const getCurrentMonthStr = () => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  // ── Exchange rates ────────────────────────────────────────────────
+  const openAddRate = () => {
+    setRateForm({
+      month: String(NOW.getMonth() + 1).padStart(2, '0'),
+      year: String(NOW.getFullYear()),
+      rate: '',
+    });
+    setEditingRate(null);
+    setShowRateForm(true);
   };
-
-  const handleAddExchangeRate = () => {
-    setExchangeRateForm({ month: getCurrentMonthStr(), rate: '' });
-    setEditingExchangeRate(null);
-    setShowExchangeRateForm(true);
+  const openEditRate = (r) => {
+    const [yr, mo] = r.month.split('-');
+    setRateForm({ month: mo, year: yr, rate: String(r.rate) });
+    setEditingRate(r);
+    setShowRateForm(true);
   };
-
-  const handleEditExchangeRate = (rate) => {
-    setExchangeRateForm({ month: rate.month, rate: rate.rate });
-    setEditingExchangeRate(rate);
-    setShowExchangeRateForm(true);
-  };
-
-  const handleSaveExchangeRate = async () => {
+  const handleSaveRate = async () => {
     try {
-      const payload = {
-        month: exchangeRateForm.month,
+      await api.upsertExchangeRate({
+        month: `${rateForm.year}-${rateForm.month}`,
         from_currency: 'USD',
         to_currency: 'PEN',
-        rate: parseFloat(exchangeRateForm.rate),
-      };
-      await api.upsertExchangeRate(payload);
+        rate: parseFloat(rateForm.rate),
+      });
       await loadData();
-      setShowExchangeRateForm(false);
-      setEditingExchangeRate(null);
-    } catch (err) {
-      alert('Error al guardar el tipo de cambio: ' + err.message);
-    }
+      setShowRateForm(false);
+      setEditingRate(null);
+    } catch (err) { alert('Error: ' + err.message); }
   };
-
-  const handleDeleteExchangeRate = async (id) => {
-    if (window.confirm('¿Eliminar este tipo de cambio?')) {
-      try {
-        await api.deleteExchangeRate(id);
-        await loadData();
-      } catch (err) {
-        alert('Error al eliminar el tipo de cambio: ' + err.message);
-      }
-    }
+  const handleDeleteRate = async (id) => {
+    if (!window.confirm('¿Eliminar este tipo de cambio?')) return;
+    try { await api.deleteExchangeRate(id); await loadData(); }
+    catch (err) { alert('Error: ' + err.message); }
   };
 
   if (loading) {
     return (
-      <div className="page-container">
-        <div className="loading-state">Cargando configuración...</div>
+      <div className="p-4 md:p-6 max-w-7xl mx-auto pb-24 md:pb-6">
+        <div className="flex items-center justify-center py-20">
+          <p className="text-text-secondary">Cargando configuración...</p>
+        </div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="page-container">
-        <div className="error-state">{error}</div>
+      <div className="p-4 md:p-6 max-w-7xl mx-auto pb-24 md:pb-6">
+        <div className="px-4 py-3 bg-expense-subtle border border-expense rounded-lg text-sm text-expense">{error}</div>
       </div>
     );
   }
 
+  const tabs = [
+    { id: 'participants', label: 'Participantes',   icon: Users },
+    { id: 'categories',  label: 'Categorías',       icon: Tag },
+    { id: 'rates',       label: 'Tipos de cambio',  icon: DollarSign },
+  ];
+
+  const inputCls = 'w-full px-3 py-2 rounded-lg border border-border bg-background text-sm text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30';
+  const btnPrimary = 'inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary-hover transition-colors';
+  const btnSecondary = 'inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border bg-surface text-sm font-medium text-text hover:bg-surface-raised transition-colors';
+  const btnIcon = 'p-1.5 rounded-lg text-text-muted hover:bg-surface-raised hover:text-text transition-colors';
+  const btnIconDanger = 'p-1.5 rounded-lg text-text-muted hover:bg-expense-subtle hover:text-expense transition-colors';
+
+  // Inline category form renderer (used in multiple positions)
+  const renderCatForm = (title) => (
+    <div className="bg-surface-raised border border-border rounded-xl p-4 mx-5 my-2 flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <h4 className="font-semibold text-sm text-text">{title}</h4>
+        <button onClick={closeCatForm} className="p-1 rounded-lg text-text-muted hover:text-text transition-colors">
+          <X size={16} />
+        </button>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Field label="Nombre *">
+          <input
+            type="text"
+            value={categoryForm.name}
+            onChange={e => setCategoryForm({ ...categoryForm, name: e.target.value })}
+            placeholder="Nombre de la categoría"
+            className={inputCls}
+            autoFocus
+          />
+        </Field>
+        <Field label="Categoría padre">
+          <select
+            value={categoryForm.parent_id || ''}
+            onChange={e => setCategoryForm({ ...categoryForm, parent_id: e.target.value || null })}
+            className={inputCls}
+          >
+            <option value="">Sin padre (raíz)</option>
+            {categories
+              .filter(c => !c.parent_id && (!catFormState?.categoryId || c.id !== catFormState.categoryId))
+              .map(c => <option key={c.id} value={c.id}>{c.name}</option>)
+            }
+          </select>
+        </Field>
+        <Field label="Tipo *">
+          <select
+            value={categoryForm.type}
+            onChange={e => setCategoryForm({ ...categoryForm, type: e.target.value })}
+            className={inputCls}
+          >
+            <option value="income">Ingreso</option>
+            <option value="expense">Gasto</option>
+          </select>
+        </Field>
+        <div className="flex flex-col gap-2 justify-end pb-0.5">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={categoryForm.is_personal}
+              onChange={e => setCategoryForm({ ...categoryForm, is_personal: e.target.checked })}
+              className="w-4 h-4 accent-primary"
+            />
+            <span className="text-sm text-text">Personal (excluir de reembolsos)</span>
+          </label>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={categoryForm.allows_credit}
+              onChange={e => setCategoryForm({ ...categoryForm, allows_credit: e.target.checked })}
+              className="w-4 h-4 accent-primary"
+            />
+            <span className="text-sm text-text">Permitir tarjeta de crédito</span>
+          </label>
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <button className={btnPrimary} onClick={handleSaveCategory}>
+          <Save size={15} /> {catFormState?.mode === 'edit' ? 'Actualizar' : 'Guardar'}
+        </button>
+        <button className={btnSecondary} onClick={closeCatForm}>
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+
   return (
-    <div className="page-container">
-      <div className="page-header">
-        <h1>Configuración</h1>
-        <p>Administra participantes, categorías y la configuración de la aplicación</p>
+    <div className="p-4 md:p-6 max-w-7xl mx-auto pb-24 md:pb-6">
+      {/* Header */}
+      <div className="mb-6">
+        <h1 className="font-heading font-bold text-2xl text-text">Configuración</h1>
+        <p className="text-text-secondary text-sm mt-0.5">
+          Administra participantes, categorías y la configuración de la aplicación
+        </p>
       </div>
 
-      <div className="settings-tabs">
-        <button
-          className={`tab-button ${activeTab === 'participants' ? 'active' : ''}`}
-          onClick={() => setActiveTab('participants')}
-        >
-          <Users size={20} />
-          Participantes
-        </button>
-        <button
-          className={`tab-button ${activeTab === 'categories' ? 'active' : ''}`}
-          onClick={() => setActiveTab('categories')}
-        >
-          <Tag size={20} />
-          Categorías
-        </button>
-        <button
-          className={`tab-button ${activeTab === 'exchangeRates' ? 'active' : ''}`}
-          onClick={() => setActiveTab('exchangeRates')}
-        >
-          <DollarSign size={20} />
-          Tipos de cambio
-        </button>
+      {/* Tabs */}
+      <div className="flex gap-1.5 mb-6 border-b border-border overflow-x-auto">
+        {tabs.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            onClick={() => setActiveTab(id)}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap -mb-px ${
+              activeTab === id
+                ? 'border-primary text-primary'
+                : 'border-transparent text-text-secondary hover:text-text hover:border-border-strong'
+            }`}
+          >
+            <Icon size={16} />
+            {label}
+          </button>
+        ))}
       </div>
 
+      {/* ── Participants ── */}
       {activeTab === 'participants' && (
-        <div className="settings-section">
-          <div className="section-header">
-            <h2>Participantes</h2>
-            <button className="btn-primary" onClick={handleAddParticipant}>
-              <Plus size={16} />
-              Agregar participante
+        <div>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-heading font-semibold text-lg text-text">Participantes</h2>
+            <button className={btnPrimary} onClick={openAddParticipant}>
+              <Plus size={15} /> Agregar participante
             </button>
           </div>
 
           {showParticipantForm && (
-            <div className="form-card">
-              <h3>{editingParticipant ? 'Editar participante' : 'Nuevo participante'}</h3>
-              <div className="form-group">
-                <label>Nombre *</label>
-                <input
-                  type="text"
-                  value={participantForm.name}
-                  onChange={(e) => setParticipantForm({ ...participantForm, name: e.target.value })}
-                  placeholder="Ingresa el nombre del participante"
-                />
-              </div>
-              <div className="form-group">
-                <label>% de reembolso por defecto *</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={participantForm.default_percentage}
-                  onChange={(e) => setParticipantForm({
-                    ...participantForm,
-                    default_percentage: parseFloat(e.target.value)
-                  })}
-                />
-                <small>Porcentaje que este participante paga en gastos compartidos (0-100)</small>
-              </div>
-              <div className="form-actions">
-                <button className="btn-primary" onClick={handleSaveParticipant}>
-                  <Save size={16} />
-                  Guardar
-                </button>
+            <div className="bg-surface-raised rounded-xl border border-border p-5 mb-4 flex flex-col gap-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading font-semibold text-base text-text">
+                  {editingParticipant ? 'Editar participante' : 'Nuevo participante'}
+                </h3>
                 <button
-                  className="btn-secondary"
-                  onClick={() => {
-                    setShowParticipantForm(false);
-                    setEditingParticipant(null);
-                  }}
+                  onClick={() => { setShowParticipantForm(false); setEditingParticipant(null); }}
+                  className="p-1.5 rounded-lg text-text-muted hover:text-text transition-colors"
                 >
                   <X size={16} />
-                  Cancelar
                 </button>
               </div>
-            </div>
-          )}
-
-          <div className="settings-list">
-            {participants.map((participant) => (
-              <div key={participant.id} className="settings-item">
-                <div className="item-info">
-                  <h3>{participant.name}</h3>
-                  <p>Reembolso por defecto: {participant.default_percentage}%</p>
-                </div>
-                <div className="item-actions">
-                  <button
-                    className="btn-icon"
-                    onClick={() => handleEditParticipant(participant)}
-                    title="Editar"
-                  >
-                    <Edit2 size={16} />
-                  </button>
-                  <button
-                    className="btn-icon btn-danger"
-                    onClick={() => handleDeleteParticipant(participant.id)}
-                    title="Eliminar"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'categories' && (
-        <div className="settings-section">
-          <div className="section-header">
-            <h2>Categorías</h2>
-            <button className="btn-primary" onClick={() => handleAddCategory(null)}>
-              <Plus size={16} />
-              Agregar categoría
-            </button>
-          </div>
-
-          {showCategoryForm && (
-            <div className="form-card">
-              <h3>
-                {editingCategory ? 'Editar categoría' : categoryForm.parent_id ? 'Nueva subcategoría' : 'Nueva categoría'}
-              </h3>
-              <div className="form-group">
-                <label>Nombre *</label>
-                <input
-                  type="text"
-                  value={categoryForm.name}
-                  onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })}
-                  placeholder="Ingresa el nombre de la categoría"
-                />
-              </div>
-              <div className="form-group">
-                <label>Categoría padre (opcional)</label>
-                <select
-                  value={categoryForm.parent_id || ''}
-                  onChange={(e) => setCategoryForm({ ...categoryForm, parent_id: e.target.value || null })}
-                >
-                  <option value="">Sin padre (categoría raíz)</option>
-                  {categories
-                    .filter(c => !c.parent_id && (!editingCategory || c.id !== editingCategory.id))
-                    .map(c => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))
-                  }
-                </select>
-              </div>
-              <div className="form-group">
-                <label>Tipo *</label>
-                <select
-                  value={categoryForm.type}
-                  onChange={(e) => setCategoryForm({ ...categoryForm, type: e.target.value })}
-                >
-                  <option value="income">Ingreso</option>
-                  <option value="expense">Gasto</option>
-                </select>
-              </div>
-              <div className="form-group checkbox-group">
-                <label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Nombre *">
                   <input
-                    type="checkbox"
-                    checked={categoryForm.is_personal}
-                    onChange={(e) => setCategoryForm({ ...categoryForm, is_personal: e.target.checked })}
+                    type="text"
+                    value={participantForm.name}
+                    onChange={e => setParticipantForm({ ...participantForm, name: e.target.value })}
+                    placeholder="Nombre del participante"
+                    className={inputCls}
+                    autoFocus
                   />
-                  Personal (excluir de reembolsos)
-                </label>
-              </div>
-              <div className="form-group checkbox-group">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={categoryForm.allows_credit}
-                    onChange={(e) => setCategoryForm({ ...categoryForm, allows_credit: e.target.checked })}
-                  />
-                  Permitir pagos con tarjeta de crédito
-                </label>
-              </div>
-              <div className="form-actions">
-                <button className="btn-primary" onClick={handleSaveCategory}>
-                  <Save size={16} />
-                  Guardar
-                </button>
-                <button
-                  className="btn-secondary"
-                  onClick={() => {
-                    setShowCategoryForm(false);
-                    setEditingCategory(null);
-                  }}
-                >
-                  <X size={16} />
-                  Cancelar
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="settings-list">
-            {/* Categorías raíz y sus subcategorías agrupadas */}
-            {categories
-              .filter(c => !c.parent_id)
-              .map(parent => {
-                const subcategories = categories.filter(c => c.parent_id === parent.id);
-                return (
-                  <React.Fragment key={parent.id}>
-                    {/* Categoría padre */}
-                    <div className="settings-item category-parent">
-                      <div className="item-info">
-                        <h3>{parent.name}</h3>
-                        <div className="category-badges">
-                          <span className={`badge ${parent.type === 'income' ? 'badge-success' : 'badge-danger'}`}>
-                            {parent.type === 'income' ? 'Ingreso' : 'Gasto'}
-                          </span>
-                          {parent.is_personal && <span className="badge badge-warning">Personal</span>}
-                          {parent.allows_credit && <span className="badge badge-info">Crédito OK</span>}
-                        </div>
-                      </div>
-                      <div className="item-actions">
-                        <button
-                          className="btn-icon"
-                          onClick={() => handleAddCategory(parent.id)}
-                          title="Agregar subcategoría"
-                        >
-                          <Plus size={16} />
-                        </button>
-                        <button
-                          className="btn-icon"
-                          onClick={() => handleEditCategory(parent)}
-                          title="Editar"
-                        >
-                          <Edit2 size={16} />
-                        </button>
-                        <button
-                          className="btn-icon btn-danger"
-                          onClick={() => handleDeleteCategory(parent.id)}
-                          title="Eliminar"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-                    {/* Subcategorías */}
-                    {subcategories.map(sub => (
-                      <div key={sub.id} className="settings-item category-child">
-                        <div className="item-info">
-                          <h3>↳ {sub.name}</h3>
-                          <div className="category-badges">
-                            <span className={`badge ${sub.type === 'income' ? 'badge-success' : 'badge-danger'}`}>
-                              {sub.type === 'income' ? 'Ingreso' : 'Gasto'}
-                            </span>
-                            {sub.is_personal && <span className="badge badge-warning">Personal</span>}
-                            {sub.allows_credit && <span className="badge badge-info">Crédito OK</span>}
-                          </div>
-                        </div>
-                        <div className="item-actions">
-                          <button
-                            className="btn-icon"
-                            onClick={() => handleEditCategory(sub)}
-                            title="Editar"
-                          >
-                            <Edit2 size={16} />
-                          </button>
-                          <button
-                            className="btn-icon btn-danger"
-                            onClick={() => handleDeleteCategory(sub.id)}
-                            title="Eliminar"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </React.Fragment>
-                );
-              })
-            }
-            {/* Categorías sin padre que no son raíz (edge case) */}
-            {categories.filter(c => c.parent_id && !categories.find(p => p.id === c.parent_id)).map(orphan => (
-              <div key={orphan.id} className="settings-item">
-                <div className="item-info">
-                  <h3>{orphan.name}</h3>
-                  <div className="category-badges">
-                    <span className={`badge ${orphan.type === 'income' ? 'badge-success' : 'badge-danger'}`}>
-                      {orphan.type === 'income' ? 'Ingreso' : 'Gasto'}
-                    </span>
-                    {orphan.is_personal && <span className="badge badge-warning">Personal</span>}
-                    {orphan.allows_credit && <span className="badge badge-info">Crédito OK</span>}
-                  </div>
-                </div>
-                <div className="item-actions">
-                  <button className="btn-icon" onClick={() => handleEditCategory(orphan)} title="Editar">
-                    <Edit2 size={16} />
-                  </button>
-                  <button className="btn-icon btn-danger" onClick={() => handleDeleteCategory(orphan.id)} title="Eliminar">
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'exchangeRates' && (
-        <div className="settings-section">
-          <div className="section-header">
-            <h2>Tipos de cambio USD → PEN</h2>
-            <button className="btn-primary" onClick={handleAddExchangeRate}>
-              <Plus size={16} />
-              Agregar tipo de cambio
-            </button>
-          </div>
-          <p style={{ color: 'var(--text-secondary)', marginBottom: '1rem', fontSize: '0.9rem' }}>
-            Configure el tipo de cambio por mes. Se usa para convertir transacciones en USD a PEN
-            en reembolsos, presupuestos y estados contables.
-          </p>
-
-          {showExchangeRateForm && (
-            <div className="form-card">
-              <h3>{editingExchangeRate ? 'Editar tipo de cambio' : 'Nuevo tipo de cambio'}</h3>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Mes *</label>
-                  <input
-                    type="month"
-                    value={exchangeRateForm.month}
-                    onChange={(e) => setExchangeRateForm({ ...exchangeRateForm, month: e.target.value })}
-                    disabled={!!editingExchangeRate}
-                  />
-                </div>
-                <div className="form-group">
-                  <label>1 USD = ? PEN *</label>
+                </Field>
+                <Field label="% de reembolso por defecto *" hint="Porcentaje en gastos compartidos (0–100)">
                   <input
                     type="number"
-                    min="0.000001"
-                    step="0.01"
-                    value={exchangeRateForm.rate}
-                    onChange={(e) => setExchangeRateForm({ ...exchangeRateForm, rate: e.target.value })}
-                    placeholder="Ej: 3.75"
+                    min="0"
+                    max="100"
+                    value={participantForm.default_percentage}
+                    onChange={e => setParticipantForm({ ...participantForm, default_percentage: parseFloat(e.target.value) })}
+                    className={inputCls}
                   />
-                </div>
+                </Field>
               </div>
-              <div className="form-actions">
-                <button className="btn-primary" onClick={handleSaveExchangeRate}>
-                  <Save size={16} />
-                  Guardar
+              <div className="flex gap-3">
+                <button className={btnPrimary} onClick={handleSaveParticipant}>
+                  <Save size={15} /> {editingParticipant ? 'Actualizar' : 'Guardar'}
                 </button>
-                <button
-                  className="btn-secondary"
-                  onClick={() => { setShowExchangeRateForm(false); setEditingExchangeRate(null); }}
-                >
-                  <X size={16} />
+                <button className={btnSecondary} onClick={() => { setShowParticipantForm(false); setEditingParticipant(null); }}>
                   Cancelar
                 </button>
               </div>
             </div>
           )}
 
-          <div className="settings-list">
+          <div className="bg-surface rounded-xl border border-border shadow-sm divide-y divide-border">
+            {participants.length === 0 ? (
+              <div className="py-10 text-center text-sm text-text-secondary">
+                No hay participantes. Agrega uno para empezar.
+              </div>
+            ) : participants.map(p => (
+              <div key={p.id} className="flex items-center justify-between gap-4 px-5 py-4">
+                <div>
+                  <p className="font-semibold text-sm text-text">{p.name}</p>
+                  <p className="text-xs text-text-muted mt-0.5">Reembolso por defecto: {p.default_percentage}%</p>
+                </div>
+                <div className="flex gap-1">
+                  <button className={btnIcon} onClick={() => openEditParticipant(p)} title="Editar"><Edit2 size={15} /></button>
+                  <button className={btnIconDanger} onClick={() => handleDeleteParticipant(p.id)} title="Eliminar"><Trash2 size={15} /></button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Categories ── */}
+      {activeTab === 'categories' && (
+        <div>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-heading font-semibold text-lg text-text">Categorías</h2>
+            <button className={btnPrimary} onClick={openAddRootCategory}>
+              <Plus size={15} /> Agregar categoría
+            </button>
+          </div>
+
+          {/* Top form — only for new root category */}
+          {catFormState?.mode === 'new-root' && (
+            <div className="mb-4">
+              {renderCatForm('Nueva categoría')}
+            </div>
+          )}
+
+          <div className="bg-surface rounded-xl border border-border shadow-sm divide-y divide-border">
+            {categories.length === 0 && !catFormState ? (
+              <div className="py-10 text-center text-sm text-text-secondary">
+                No hay categorías. Agrega una para empezar.
+              </div>
+            ) : categories.filter(c => !c.parent_id).map(parent => {
+              const subcats = categories.filter(c => c.parent_id === parent.id);
+              const isEditingParent = catFormState?.mode === 'edit' && catFormState.categoryId === parent.id;
+              const isAddingSubcat = catFormState?.mode === 'new-sub' && catFormState.parentId === parent.id;
+
+              return (
+                <React.Fragment key={parent.id}>
+                  {/* Parent row or its edit form */}
+                  {isEditingParent ? (
+                    <div className="py-2">
+                      {renderCatForm('Editar categoría')}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-4 px-5 py-4 bg-surface-raised">
+                      <div>
+                        <p className="font-semibold text-sm text-text">{parent.name}</p>
+                        <div className="flex gap-1.5 mt-1 flex-wrap">
+                          <Badge variant={parent.type === 'income' ? 'income' : 'expense'}>
+                            {parent.type === 'income' ? 'Ingreso' : 'Gasto'}
+                          </Badge>
+                          {parent.is_personal && <Badge variant="warning">Personal</Badge>}
+                          {parent.allows_credit && <Badge variant="info">Crédito OK</Badge>}
+                        </div>
+                      </div>
+                      <div className="flex gap-1 flex-shrink-0">
+                        <button className={btnIcon} onClick={() => openAddSubCategory(parent.id)} title="Agregar subcategoría"><Plus size={15} /></button>
+                        <button className={btnIcon} onClick={() => openEditCategory(parent)} title="Editar"><Edit2 size={15} /></button>
+                        <button className={btnIconDanger} onClick={() => handleDeleteCategory(parent.id)} title="Eliminar"><Trash2 size={15} /></button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Subcategory rows or their edit forms */}
+                  {subcats.map(sub => {
+                    const isEditingSub = catFormState?.mode === 'edit' && catFormState.categoryId === sub.id;
+                    return isEditingSub ? (
+                      <div key={sub.id} className="py-2">
+                        {renderCatForm('Editar subcategoría')}
+                      </div>
+                    ) : (
+                      <div key={sub.id} className="flex items-center justify-between gap-4 pl-10 pr-5 py-3">
+                        <div>
+                          <p className="text-sm text-text-secondary">↳ {sub.name}</p>
+                          <div className="flex gap-1.5 mt-1 flex-wrap">
+                            <Badge variant={sub.type === 'income' ? 'income' : 'expense'}>
+                              {sub.type === 'income' ? 'Ingreso' : 'Gasto'}
+                            </Badge>
+                            {sub.is_personal && <Badge variant="warning">Personal</Badge>}
+                            {sub.allows_credit && <Badge variant="info">Crédito OK</Badge>}
+                          </div>
+                        </div>
+                        <div className="flex gap-1 flex-shrink-0">
+                          <button className={btnIcon} onClick={() => openEditCategory(sub)} title="Editar"><Edit2 size={15} /></button>
+                          <button className={btnIconDanger} onClick={() => handleDeleteCategory(sub.id)} title="Eliminar"><Trash2 size={15} /></button>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Add subcategory form — appears right after this parent's block */}
+                  {isAddingSubcat && (
+                    <div className="py-2 border-t border-dashed border-border">
+                      {renderCatForm('Nueva subcategoría')}
+                    </div>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ── Exchange rates ── */}
+      {activeTab === 'rates' && (
+        <div>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
+            <div>
+              <h2 className="font-heading font-semibold text-lg text-text">Tipos de cambio USD → PEN</h2>
+              <p className="text-sm text-text-secondary mt-0.5">
+                Configure el tipo de cambio mensual para convertir USD a PEN.
+              </p>
+            </div>
+            <button className={`${btnPrimary} self-start sm:self-auto shrink-0`} onClick={openAddRate}>
+              <Plus size={15} /> <span className="hidden sm:inline">Agregar tipo de cambio</span><span className="sm:hidden">Agregar</span>
+            </button>
+          </div>
+
+          {showRateForm && (
+            <div className="bg-surface-raised rounded-xl border border-border p-5 mb-4 flex flex-col gap-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading font-semibold text-base text-text">
+                  {editingRate ? 'Editar tipo de cambio' : 'Nuevo tipo de cambio'}
+                </h3>
+                <button
+                  onClick={() => { setShowRateForm(false); setEditingRate(null); }}
+                  className="p-1.5 rounded-lg text-text-muted hover:text-text transition-colors"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Mes *">
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={rateForm.month}
+                      onChange={e => setRateForm({ ...rateForm, month: e.target.value })}
+                      disabled={!!editingRate}
+                      className={inputCls + (editingRate ? ' opacity-50 cursor-not-allowed' : '')}
+                    >
+                      <option value="">Mes</option>
+                      {MONTHS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                    </select>
+                    <select
+                      value={rateForm.year}
+                      onChange={e => setRateForm({ ...rateForm, year: e.target.value })}
+                      disabled={!!editingRate}
+                      className={inputCls + (editingRate ? ' opacity-50 cursor-not-allowed' : '')}
+                    >
+                      <option value="">Año</option>
+                      {RATE_YEARS.map(y => <option key={y} value={String(y)}>{y}</option>)}
+                    </select>
+                  </div>
+                </Field>
+                <Field label="1 USD = ? PEN *">
+                  <input
+                    type="number"
+                    min="0.0001"
+                    step="0.0001"
+                    value={rateForm.rate}
+                    onChange={e => setRateForm({ ...rateForm, rate: e.target.value })}
+                    placeholder="Ej: 3.75"
+                    className={inputCls}
+                    autoFocus={!editingRate}
+                  />
+                </Field>
+              </div>
+              <div className="flex gap-3">
+                <button className={btnPrimary} onClick={handleSaveRate}>
+                  <Save size={15} /> {editingRate ? 'Actualizar' : 'Guardar'}
+                </button>
+                <button className={btnSecondary} onClick={() => { setShowRateForm(false); setEditingRate(null); }}>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="bg-surface rounded-xl border border-border shadow-sm divide-y divide-border">
             {exchangeRates.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
+              <div className="py-10 text-center text-sm text-text-secondary">
                 No hay tipos de cambio configurados. Agrega uno para cada mes con transacciones en USD.
               </div>
-            ) : (
-              [...exchangeRates]
+            ) : [...exchangeRates]
                 .sort((a, b) => b.month.localeCompare(a.month))
-                .map((rate) => (
-                  <div key={rate.id} className="settings-item">
-                    <div className="item-info">
-                      <h3>{rate.month}</h3>
-                      <p>1 USD = <strong>S/ {parseFloat(rate.rate).toFixed(4)}</strong> PEN</p>
+                .map(rate => (
+                  <div key={rate.id} className="flex items-center justify-between gap-4 px-5 py-4">
+                    <div>
+                      <p className="font-semibold text-sm text-text tabular-nums">{rate.month}</p>
+                      <p className="text-xs text-text-muted mt-0.5">
+                        1 USD = <span className="font-semibold text-text">S/ {parseFloat(rate.rate).toFixed(4)}</span> PEN
+                      </p>
                     </div>
-                    <div className="item-actions">
-                      <button className="btn-icon" onClick={() => handleEditExchangeRate(rate)} title="Editar">
-                        <Edit2 size={16} />
-                      </button>
-                      <button className="btn-icon btn-danger" onClick={() => handleDeleteExchangeRate(rate.id)} title="Eliminar">
-                        <Trash2 size={16} />
-                      </button>
+                    <div className="flex gap-1">
+                      <button className={btnIcon} onClick={() => openEditRate(rate)} title="Editar"><Edit2 size={15} /></button>
+                      <button className={btnIconDanger} onClick={() => handleDeleteRate(rate.id)} title="Eliminar"><Trash2 size={15} /></button>
                     </div>
                   </div>
                 ))
-            )}
+            }
           </div>
         </div>
       )}
     </div>
   );
 }
-

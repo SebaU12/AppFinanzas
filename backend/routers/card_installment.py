@@ -38,7 +38,7 @@ def create_installment(
 @router.get("/", response_model=list[CardInstallmentResponse])
 def get_installments(
     skip: int = 0,
-    limit: int = 100,
+    limit: int = 1000,
     transaction_id: UUID | None = Query(None, description="Filter by transaction ID"),
     credit_card_id: UUID | None = Query(None, description="Filter by credit card ID"),
     month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$", description="Filter by month (YYYY-MM)"),

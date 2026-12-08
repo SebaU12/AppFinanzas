@@ -35,7 +35,7 @@ class ExpectedPurchase(Base):
     participant_id = Column(UUID(as_uuid=True), ForeignKey("participants.id"), nullable=False)
 
     # Payment details
-    payment_method = Column(SQLEnum(PaymentMethod), nullable=False)
+    payment_method = Column(SQLEnum(PaymentMethod, values_callable=lambda x: [e.value for e in x]), nullable=False)
     card_id = Column(UUID(as_uuid=True), ForeignKey("credit_cards.id"), nullable=True)
     installment_count = Column(Integer, nullable=True)
     currency = Column(SQLEnum(Currency), nullable=False, server_default="PEN")

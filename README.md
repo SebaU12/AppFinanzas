@@ -1,189 +1,154 @@
-# Finanzas - Personal Finance Management System
+# Finanzas — Sistema de finanzas personales compartidas
 
-A full-stack personal finance application for couples/households to manage shared expenses, budgets, and reimbursements.
+Sistema full-stack para control financiero de una pareja/hogar. Registra gastos e ingresos, gestiona tarjetas de crédito en cuotas, calcula reembolsos entre participantes, simula compras futuras y genera estados contables.
 
-## ✨ Features
+**Principio central:** un gasto ocurre cuando se consume, no cuando se paga. Este principio rige el impacto en presupuesto, las cuotas de tarjeta y la generación de estados de cuenta.
 
-- 📊 Track income and expenses with detailed categorization
-- 💰 Set and monitor monthly budgets (planned vs actual)
-- 💳 Manage credit card purchases with installment tracking
-- 🤝 Calculate shared expense reimbursements (customizable splits)
-- 🔮 Simulate future purchase impacts on cash flow
-- 📥 Import transactions from Google Forms CSV
-- 📈 Generate financial statements (Income Statement, Cash Flow, Balance Sheet)
-- 👥 Multi-participant support with configurable reimbursement percentages
+Opera 100% de forma local — sin dependencias de servicios externos.
 
-## 🚀 Quick Start
+## Funcionalidades
 
-Get up and running in 5 minutes:
+- Registro de ingresos y gastos con categorización detallada
+- Presupuesto mensual por categoría (planificado vs ejecutado)
+- Tarjetas de crédito con generación automática de cuotas en meses futuros
+- Tarjetas de débito y cuentas de ahorro
+- Cálculo de reembolsos entre participantes (porcentajes configurables)
+- Simulación de compras futuras y su impacto en presupuesto y flujo de caja
+- Importación de transacciones desde CSV (Google Forms)
+- Estados contables: Estado de Resultados, Flujo de Caja, Balance General
+- Tipos de cambio PEN/USD
+
+## Stack
+
+| Capa | Tecnología |
+|---|---|
+| Backend | Python 3, FastAPI, SQLAlchemy, Pydantic |
+| Base de datos | PostgreSQL 16 |
+| Migraciones | Alembic |
+| Frontend | React 18, Vite, Recharts, React Router v6 |
+| Infraestructura | Docker, Docker Compose |
+| Tests | Pytest (SQLite in-memory, sin DB requerida) |
+
+## Inicio rápido
 
 ```bash
-# 1. Start PostgreSQL
-docker-compose up -d
+cp .env.example .env
 
-# 2. Load categories
-cd backend && python load_seeds.py
+# Todo en Docker
+make up          # levanta db + backend + frontend
+make seed        # cargar categorías (primera vez)
 
-# 3. Create test data
-python create_test_data.py
-
-# 4. Start backend (Terminal 1)
-../.venv/bin/python -m uvicorn app.main:app --reload
-
-# 5. Start frontend (Terminal 2)
-cd ../frontend && npm run dev
-
-# 6. Open http://localhost:5173
+# O dev local (PostgreSQL en Docker, resto local)
+make dev         # instala deps y da instrucciones
+make dev-backend # terminal 1
+make dev-frontend # terminal 2
 ```
 
-**📖 See [QUICKSTART.md](QUICKSTART.md) for detailed instructions**
+Ver todas las opciones disponibles:
 
-## 📚 Documentation
+```bash
+make help
+```
 
-- **[QUICKSTART.md](QUICKSTART.md)** - Get started in 5 minutes
-- **[TESTING_GUIDE.md](TESTING_GUIDE.md)** - Complete testing scenarios
-- **[CLAUDE.md](CLAUDE.md)** - Architecture and commands
-- **[AGENT.md](AGENT.md)** - Detailed backend specifications
-- **[Goals.md](Goals.md)** - Development progress tracker
+Servicios disponibles:
+- Frontend: http://localhost:5173
+- Backend API: http://localhost:8000
+- Docs interactivos: http://localhost:8000/docs
+- PostgreSQL: localhost:5432
 
-## 🛠️ Tech Stack
-
-- **Backend:** Python 3.9+, FastAPI, SQLAlchemy, PostgreSQL, Pydantic
-- **Frontend:** React 18, Vite, Recharts, React Router, Lucide Icons
-- **Infrastructure:** Docker, Docker Compose
-- **Testing:** Pytest (backend), API integration tests
-
-## 📁 Project Structure
+## Estructura del proyecto
 
 ```
 finanzas/
-├── backend/           # FastAPI backend
-│   ├── app/          # Main application
-│   ├── models/       # SQLAlchemy models
-│   ├── schemas/      # Pydantic schemas
-│   ├── services/     # Business logic
-│   ├── routers/      # API endpoints
-│   ├── seeds/        # Database seeds
-│   ├── tests/        # Test suite
-│   ├── load_seeds.py         # Load categories
-│   ├── create_test_data.py   # Generate test data
-│   └── test_api_flows.py     # API integration tests
-├── frontend/          # React frontend
-│   ├── src/
-│   │   ├── pages/    # Page components
-│   │   ├── components/ # Reusable components
-│   │   ├── services/ # API client
-│   │   └── utils/    # Helper functions
-│   └── vite.config.js
-└── docker-compose.yml # PostgreSQL container
+├── backend/
+│   ├── app/
+│   │   ├── main.py        # App FastAPI, routers, middlewares
+│   │   └── database.py    # Engine, SessionLocal, Base, get_db
+│   ├── models/            # ORM SQLAlchemy (un archivo por entidad)
+│   ├── schemas/           # Pydantic (request/response por módulo)
+│   ├── services/          # Lógica de negocio
+│   ├── routers/           # Handlers HTTP
+│   ├── tests/             # pytest con SQLite in-memory
+│   ├── seeds/             # Categorías iniciales
+│   └── alembic/           # Migraciones
+├── frontend/
+│   └── src/
+│       ├── pages/         # Una página por módulo
+│       ├── components/    # Layout, Sidebar
+│       ├── services/      # Cliente HTTP (api.js)
+│       └── utils/         # Formateadores
+├── docker-compose.yml
+└── .env.example
 ```
 
-## 🧪 Testing
+## Módulos de dominio
 
-### Backend API Tests
+| Módulo | Descripción |
+|---|---|
+| Participants | Personas del hogar con % de reembolso |
+| Categories | Tipos de ingreso/gasto; controla acceso a crédito y exclusión de reembolsos |
+| Monthly Budget | Límites de gasto por categoría/mes |
+| Transactions | Movimientos reales con método de pago |
+| Credit Cards | Tarjetas con días de cierre/pago |
+| Card Installments | Cuotas generadas automáticamente desde transacciones a crédito |
+| Debit Cards | Tarjetas de débito |
+| Savings Cards | Cuentas y tarjetas de ahorro |
+| Accounts Payable / Receivable | Obligaciones e derechos futuros |
+| Reimbursements | Liquidación mensual de gastos compartidos |
+| Expected Purchases | Simulación de compras futuras sin crear transacciones reales |
+| Accounting Statements | Estado de Resultados, Balance General, Flujo de Caja |
+| Exchange Rates | Tipos de cambio PEN/USD |
+| Transfers | Movimientos entre cuentas propias |
+| CSV Ingestion | Importación desde Google Forms (Pandas) |
+
+## Pantallas
+
+| Ruta | Descripción |
+|---|---|
+| `/` | Dashboard — resumen del mes con gráficos |
+| `/budget` | Presupuesto mensual planificado vs ejecutado |
+| `/transactions` | Registro y listado de transacciones |
+| `/reimbursements` | Reembolsos entre participantes |
+| `/credit-cards` | Tarjetas de crédito y cuotas |
+| `/debit-cards` | Tarjetas de débito |
+| `/savings-cards` | Cuentas de ahorro |
+| `/simulation` | Simulación de compras futuras |
+| `/settings` | Participantes, categorías, tipos de cambio |
+
+## Comandos frecuentes
+
+| Comando | Descripción |
+|---|---|
+| `make up` | Levantar todo en Docker |
+| `make build` | Reconstruir contenedores (tras cambiar deps) |
+| `make down` | Parar servicios |
+| `make logs` | Ver logs del backend |
+| `make seed` | Cargar categorías seed |
+| `make migrate` | Aplicar migraciones Alembic |
+| `make test` | Correr todos los tests |
+| `make psql` | Shell psql en la DB |
+| `make db-reset` | Borrar datos (conserva categorías) |
+| `make db-reset-soft` | Borrar datos (conserva categorías y participantes) |
+| `make db-fresh` | Reset total: bajar, borrar volumen, levantar, migrar y seedear |
+
+## Variables de entorno
+
+| Variable | Propósito |
+|---|---|
+| `DATABASE_URL` | Cadena de conexión PostgreSQL. En Docker: `postgresql+psycopg2://finanzas_user:finanzas_pass_123@db:5432/finanzas`. En local: reemplazar `@db` por `@localhost`. |
+| `VITE_API_BASE_URL` | URL del backend desde el browser. Default: `http://localhost:8000` |
+
+## Tests
+
+Los tests usan SQLite in-memory — no requieren PostgreSQL ni contenedores activos.
+
 ```bash
-cd backend
-python test_api_flows.py
+make test
+
+# O directamente:
+cd backend && ../.venv/bin/python -m pytest tests/test_transaction.py -v
 ```
 
-### Manual Testing
-```bash
-# API Documentation
-open http://localhost:8000/docs
-
-# Test CSV Import
-curl -X POST "http://localhost:8000/csv/import" \
-  -F "file=@your_file.csv"
-```
-
-## 🎨 Design System
-
-- **Primary Color:** #569B85 (Teal Green)
-- **Secondary Color:** #FFC145 (Warm Yellow)
-- **Accent Color:** #E78484 (Soft Red)
-- **Background:** #D9F2ED (Light Mint)
-- **Fonts:** Inter, Plus Jakarta Sans
-
-## 📊 Current Status
-
-✅ **Backend:** 100% Complete (11/11 modules)
-✅ **Frontend:** 100% Complete (6/6 pages)
-✅ **Integration:** All pages connected to API
-🧪 **Testing:** Ready for end-to-end testing
-
-See [Goals.md](Goals.md) for detailed progress.
-
-## 🔧 Development
-
-### Prerequisites
-- Python 3.9+
-- Node.js 18+
-- Docker & Docker Compose
-
-### Backend Setup
-```bash
-# Create virtual environment
-python3 -m venv .venv
-.venv/bin/python -m pip install -r backend/requirements.txt
-
-# Start PostgreSQL
-docker-compose up -d
-
-# Load seeds and test data
-cd backend
-python load_seeds.py
-python create_test_data.py
-
-# Run server
-../.venv/bin/python -m uvicorn app.main:app --reload
-```
-
-### Frontend Setup
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-## 📋 Environment Configuration
-
-Copy `.env.example` to `.env` and adjust:
-
-**Backend:** Database connection (defaults provided)
-**Frontend:** `VITE_API_BASE_URL=http://localhost:8000`
-
-## 🎯 Key Workflows
-
-### Import Transactions from CSV
-```bash
-curl -X POST "http://localhost:8000/csv/import" \
-  -F "file=@transactions.csv"
-```
-
-### Calculate Monthly Reimbursements
-```bash
-MONTH=$(date +%Y-%m)
-curl -X POST "http://localhost:8000/reimbursements/calculate/$MONTH"
-```
-
-### Add a Transaction
-```bash
-curl -X POST "http://localhost:8000/transactions" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "date": "2024-02-11",
-    "description": "Supermercado",
-    "amount": 150.50,
-    "category_id": 1,
-    "participant_id": 1,
-    "payment_method": "debit"
-  }'
-```
-
-## 📝 License
+## Licencia
 
 MIT
-
-## 🤝 Contributing
-
-This is a personal project. Feel free to fork and adapt for your own use!

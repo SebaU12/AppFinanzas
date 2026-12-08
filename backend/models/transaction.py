@@ -30,7 +30,7 @@ class Transaction(Base):
     amount = Column(Numeric(10, 2), nullable=False)
     category_id = Column(UUID(as_uuid=True), ForeignKey("categories.id"), nullable=False)
     participant_id = Column(UUID(as_uuid=True), ForeignKey("participants.id"), nullable=False)
-    payment_method = Column(SQLEnum(PaymentMethod), nullable=False)
+    payment_method = Column(SQLEnum(PaymentMethod, values_callable=lambda x: [e.value for e in x]), nullable=False)
     card_id = Column(UUID(as_uuid=True), ForeignKey("credit_cards.id"), nullable=True)  # Credit card reference
     debit_card_id = Column(UUID(as_uuid=True), ForeignKey("debit_cards.id"), nullable=True)  # Debit card reference
     is_credit = Column(Boolean, default=False, nullable=False)

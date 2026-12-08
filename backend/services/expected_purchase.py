@@ -3,14 +3,16 @@ Business logic for ExpectedPurchase operations and simulation.
 """
 from uuid import UUID
 from decimal import Decimal
-from datetime import datetime
+from datetime import datetime, date as date_type
+from collections import defaultdict
 from dateutil.relativedelta import relativedelta
+from sqlalchemy import extract
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
 
 from models.expected_purchase import ExpectedPurchase
 from models.transaction import Transaction, PaymentMethod
-from models.category import Category
+from models.category import Category, CategoryType
 from models.participant import Participant
 from models.credit_card import CreditCard
 from models.monthly_budget import MonthlyBudget
@@ -183,11 +185,11 @@ class ExpectedPurchaseService:
                     'month': month_str,
                     'installment_number': i + 1,
                     'amount': float(amount),
-                    'budget_limit': float(budget.limit) if budget else None,
+                    'budget_limit': float(budget.budgeted_amount) if budget else None,
                     'current_spending': float(existing_amount),
                     'projected_spending': float(existing_amount + amount),
-                    'remaining_budget': float(budget.limit - existing_amount - amount) if budget else None,
-                    'over_budget': float(existing_amount + amount) > float(budget.limit) if budget else False
+                    'remaining_budget': float(budget.budgeted_amount - existing_amount - amount) if budget else None,
+                    'over_budget': float(existing_amount + amount) > float(budget.budgeted_amount) if budget else False
                 })
 
                 current_month += relativedelta(months=1)
@@ -213,11 +215,11 @@ class ExpectedPurchaseService:
                 'month': month_str,
                 'installment_number': 1,
                 'amount': float(purchase.amount),
-                'budget_limit': float(budget.limit) if budget else None,
+                'budget_limit': float(budget.budgeted_amount) if budget else None,
                 'current_spending': float(existing_amount),
                 'projected_spending': float(existing_amount + Decimal(str(purchase.amount))),
-                'remaining_budget': float(budget.limit - existing_amount - Decimal(str(purchase.amount))) if budget else None,
-                'over_budget': float(existing_amount + Decimal(str(purchase.amount))) > float(budget.limit) if budget else False
+                'remaining_budget': float(budget.budgeted_amount - existing_amount - Decimal(str(purchase.amount))) if budget else None,
+                'over_budget': float(existing_amount + Decimal(str(purchase.amount))) > float(budget.budgeted_amount) if budget else False
             })
 
         # Impact summary
@@ -238,6 +240,164 @@ class ExpectedPurchaseService:
             'description': purchase.description,
             'impact_summary': impact_summary,
             'monthly_impact': monthly_impact
+        }
+
+    @staticmethod
+    def simulate_all(db: Session) -> dict:
+        """
+        Simulate the combined financial impact of all unconverted expected purchases.
+
+        Baseline logic (Option C):
+        - Has transaction history  → avg of last 3 months of expense transactions
+        - No history, has budgets  → sum of budgeted_amount as proxy baseline
+        - Neither                  → baseline = 0 (shows raw installment impact)
+        """
+        purchases = (
+            db.query(ExpectedPurchase)
+            .filter(ExpectedPurchase.converted_to_transaction == False)
+            .order_by(ExpectedPurchase.expected_date)
+            .all()
+        )
+
+        if not purchases:
+            return {
+                "projectedMonths": [],
+                "totalAdditionalDebt": 0.0,
+                "monthlyAverageIncrease": 0.0,
+                "affordabilityStatus": "safe",
+            }
+
+        today = date_type.today()
+
+        # ── 1. Build installment map: month → [{description, amount}] ──────
+        installment_map: dict[str, list] = defaultdict(list)
+        total_debt = Decimal("0")
+
+        for p in purchases:
+            p_amount = Decimal(str(p.amount))
+            total_debt += p_amount
+            p_date = datetime.strptime(p.expected_date, "%Y-%m-%d").date()
+
+            if (
+                p.payment_method == PaymentMethod.CREDIT
+                and p.installment_count
+                and p.installment_count > 1
+            ):
+                inst_amount = (p_amount / p.installment_count).quantize(Decimal("0.01"))
+                adjustment = p_amount - inst_amount * p.installment_count
+                # First installment starts the month after purchase date
+                current = p_date.replace(day=1) + relativedelta(months=1)
+                for i in range(p.installment_count):
+                    amt = inst_amount + (adjustment if i == p.installment_count - 1 else Decimal("0"))
+                    installment_map[current.strftime("%Y-%m")].append(
+                        {"description": p.description, "amount": float(amt)}
+                    )
+                    current += relativedelta(months=1)
+            else:
+                installment_map[p_date.strftime("%Y-%m")].append(
+                    {"description": p.description, "amount": float(p_amount)}
+                )
+
+        # ── 2. Projection window ─────────────────────────────────────────────
+        start = today.replace(day=1)
+        all_impact_months = list(installment_map.keys())
+        if all_impact_months:
+            last_impact = datetime.strptime(max(all_impact_months), "%Y-%m").date().replace(day=1)
+            end = max(last_impact, start + relativedelta(months=5))
+        else:
+            end = start + relativedelta(months=5)
+
+        months = []
+        cur = start
+        while cur <= end:
+            months.append(cur.strftime("%Y-%m"))
+            cur += relativedelta(months=1)
+
+        # ── 3. Baseline: avg last 3 months of expense transactions ───────────
+        history: dict[str, Decimal] = {}
+        for i in range(3, 0, -1):
+            m = today - relativedelta(months=i)
+            txs = (
+                db.query(Transaction)
+                .join(Category, Transaction.category_id == Category.id)
+                .filter(
+                    extract("year", Transaction.date) == m.year,
+                    extract("month", Transaction.date) == m.month,
+                    Category.type == CategoryType.EXPENSE,
+                )
+                .all()
+            )
+            if txs:
+                history[m.strftime("%Y-%m")] = sum(Decimal(str(t.amount)) for t in txs)
+
+        baseline_avg: Decimal | None = (
+            sum(history.values()) / len(history) if history else None
+        )
+
+        # ── 4. Project each month ────────────────────────────────────────────
+        projected = []
+        for month_str in months:
+            month_installments = installment_map.get(month_str, [])
+            inst_total = Decimal(str(sum(item["amount"] for item in month_installments)))
+
+            # Sum of all expense budgets for this month
+            budgets = (
+                db.query(MonthlyBudget)
+                .join(Category, MonthlyBudget.category_id == Category.id)
+                .filter(
+                    MonthlyBudget.month == month_str,
+                    Category.type == CategoryType.EXPENSE,
+                )
+                .all()
+            )
+            budget_total: Decimal | None = (
+                sum(Decimal(str(b.budgeted_amount)) for b in budgets) if budgets else None
+            )
+
+            # Determine baseline (Option C)
+            if baseline_avg is not None:
+                baseline = baseline_avg
+            elif budget_total is not None:
+                baseline = budget_total  # first-month proxy: assume full budget spend
+            else:
+                baseline = Decimal("0")
+
+            with_purchases = baseline + inst_total
+            over_budget = bool(budget_total and with_purchases > budget_total)
+
+            projected.append({
+                "month": month_str,
+                "baseline": float(baseline.quantize(Decimal("0.01"))),
+                "withPurchases": float(with_purchases.quantize(Decimal("0.01"))),
+                "difference": float((-inst_total).quantize(Decimal("0.01"))),
+                "budgetLimit": float(budget_total) if budget_total else None,
+                "overBudget": over_budget,
+                "installmentsDetail": month_installments,
+            })
+
+        # ── 5. Summary stats ─────────────────────────────────────────────────
+        months_with_inst = [m for m in projected if m["installmentsDetail"]]
+        monthly_avg = float(total_debt) / len(months_with_inst) if months_with_inst else 0.0
+
+        over_count = sum(1 for m in projected if m["overBudget"])
+        total_months = len(projected)
+
+        if over_count == 0:
+            if baseline_avg and months_with_inst and float(baseline_avg) > 0:
+                avg_increase_pct = monthly_avg / float(baseline_avg) * 100
+                status = "warning" if avg_increase_pct > 20 else "safe"
+            else:
+                status = "safe"
+        elif over_count <= total_months * 0.4:
+            status = "warning"
+        else:
+            status = "danger"
+
+        return {
+            "projectedMonths": projected,
+            "totalAdditionalDebt": float(total_debt),
+            "monthlyAverageIncrease": round(monthly_avg, 2),
+            "affordabilityStatus": status,
         }
 
     @staticmethod
@@ -265,7 +425,7 @@ class ExpectedPurchaseService:
             payment_method=purchase.payment_method,
             card_id=purchase.card_id,
             is_credit=(purchase.payment_method == PaymentMethod.CREDIT),
-            installments=purchase.installment_count
+            installment_count=purchase.installment_count
         )
 
         db.add(transaction)

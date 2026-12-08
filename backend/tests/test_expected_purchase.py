@@ -10,7 +10,7 @@ def test_create_expected_purchase_cash(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Test",
-        "type": "EXPENSE"
+        "type": "expense"
     }).json()
 
     response = client.post("/expected-purchases/", json={
@@ -19,7 +19,7 @@ def test_create_expected_purchase_cash(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CASH"
+        "payment_method": "cash"
     })
 
     assert response.status_code == 201
@@ -36,11 +36,12 @@ def test_create_expected_purchase_credit(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Test",
-        "type": "EXPENSE",
+        "type": "expense",
         "allows_credit": True
     }).json()
     card = client.post("/credit-cards/", json={
         "name": "Visa",
+        "participant_id": participant["id"],
         "closing_day": 15,
         "payment_day": 10
     }).json()
@@ -51,15 +52,15 @@ def test_create_expected_purchase_credit(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CREDIT",
+        "payment_method": "credit",
         "card_id": card["id"],
-        "installments": 6
+        "installment_count": 6
     })
 
     assert response.status_code == 201
     data = response.json()
-    assert data["payment_method"] == "CREDIT"
-    assert data["installments"] == 6
+    assert data["payment_method"] == "credit"
+    assert data["installment_count"] == 6
 
 
 def test_create_expected_purchase_credit_without_card(client, test_db):
@@ -67,7 +68,7 @@ def test_create_expected_purchase_credit_without_card(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Test",
-        "type": "EXPENSE",
+        "type": "expense",
         "allows_credit": True
     }).json()
 
@@ -77,11 +78,11 @@ def test_create_expected_purchase_credit_without_card(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CREDIT"
+        "payment_method": "credit"
         # Missing card_id and installments
     })
 
-    assert response.status_code == 422
+    assert response.status_code == 400
 
 
 def test_create_expected_purchase_category_not_allows_credit(client, test_db):
@@ -89,11 +90,12 @@ def test_create_expected_purchase_category_not_allows_credit(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Test",
-        "type": "EXPENSE",
+        "type": "expense",
         "allows_credit": False
     }).json()
     card = client.post("/credit-cards/", json={
         "name": "Visa",
+        "participant_id": participant["id"],
         "closing_day": 15,
         "payment_day": 10
     }).json()
@@ -104,9 +106,9 @@ def test_create_expected_purchase_category_not_allows_credit(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CREDIT",
+        "payment_method": "credit",
         "card_id": card["id"],
-        "installments": 6
+        "installment_count": 6
     })
 
     assert response.status_code == 400
@@ -118,7 +120,7 @@ def test_get_all_expected_purchases(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Test",
-        "type": "EXPENSE"
+        "type": "expense"
     }).json()
 
     # Create two purchases
@@ -128,7 +130,7 @@ def test_get_all_expected_purchases(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CASH"
+        "payment_method": "cash"
     })
 
     client.post("/expected-purchases/", json={
@@ -137,7 +139,7 @@ def test_get_all_expected_purchases(client, test_db):
         "expected_date": "2024-04-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "DEBIT"
+        "payment_method": "debit"
     })
 
     response = client.get("/expected-purchases/")
@@ -150,7 +152,7 @@ def test_filter_expected_purchases_by_converted(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Test",
-        "type": "EXPENSE"
+        "type": "expense"
     }).json()
 
     # Create two purchases
@@ -160,7 +162,7 @@ def test_filter_expected_purchases_by_converted(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CASH"
+        "payment_method": "cash"
     }).json()
 
     client.post("/expected-purchases/", json={
@@ -169,7 +171,7 @@ def test_filter_expected_purchases_by_converted(client, test_db):
         "expected_date": "2024-04-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CASH"
+        "payment_method": "cash"
     })
 
     # Convert one
@@ -191,14 +193,14 @@ def test_simulate_expected_purchase_cash(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Electronics",
-        "type": "EXPENSE"
+        "type": "expense"
     }).json()
 
     # Create budget for March
-    client.post("/budgets/", json={
+    client.post("/budget/", json={
         "month": "2024-03",
         "category_id": category["id"],
-        "limit": 1000.00
+        "budgeted_amount": 1000.00
     })
 
     # Create expected purchase
@@ -208,7 +210,7 @@ def test_simulate_expected_purchase_cash(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CASH"
+        "payment_method": "cash"
     }).json()
 
     # Simulate
@@ -235,21 +237,22 @@ def test_simulate_expected_purchase_credit_installments(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Electronics",
-        "type": "EXPENSE",
+        "type": "expense",
         "allows_credit": True
     }).json()
     card = client.post("/credit-cards/", json={
         "name": "Visa",
+        "participant_id": participant["id"],
         "closing_day": 15,
         "payment_day": 10
     }).json()
 
     # Create budgets for multiple months
     for month in ["2024-04", "2024-05", "2024-06"]:
-        client.post("/budgets/", json={
+        client.post("/budget/", json={
             "month": month,
             "category_id": category["id"],
-            "limit": 500.00
+            "budgeted_amount": 500.00
         })
 
     # Create expected purchase (1200 in 3 installments = 400 each)
@@ -259,9 +262,9 @@ def test_simulate_expected_purchase_credit_installments(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CREDIT",
+        "payment_method": "credit",
         "card_id": card["id"],
-        "installments": 3
+        "installment_count": 3
     }).json()
 
     # Simulate
@@ -292,20 +295,21 @@ def test_simulate_shows_budget_exceeded(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Electronics",
-        "type": "EXPENSE",
+        "type": "expense",
         "allows_credit": True
     }).json()
     card = client.post("/credit-cards/", json={
         "name": "Visa",
+        "participant_id": participant["id"],
         "closing_day": 15,
         "payment_day": 10
     }).json()
 
     # Create tight budget
-    client.post("/budgets/", json={
+    client.post("/budget/", json={
         "month": "2024-04",
         "category_id": category["id"],
-        "limit": 300.00
+        "budgeted_amount": 300.00
     })
 
     # Purchase that exceeds budget (600 in 1 installment)
@@ -315,9 +319,9 @@ def test_simulate_shows_budget_exceeded(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CREDIT",
+        "payment_method": "credit",
         "card_id": card["id"],
-        "installments": 1
+        "installment_count": 1
     }).json()
 
     response = client.get(f"/expected-purchases/{purchase['id']}/simulate")
@@ -333,7 +337,7 @@ def test_convert_expected_purchase_to_transaction(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Test",
-        "type": "EXPENSE"
+        "type": "expense"
     }).json()
 
     purchase = client.post("/expected-purchases/", json={
@@ -342,7 +346,7 @@ def test_convert_expected_purchase_to_transaction(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CASH"
+        "payment_method": "cash"
     }).json()
 
     # Convert to transaction
@@ -366,7 +370,7 @@ def test_cannot_convert_twice(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Test",
-        "type": "EXPENSE"
+        "type": "expense"
     }).json()
 
     purchase = client.post("/expected-purchases/", json={
@@ -375,7 +379,7 @@ def test_cannot_convert_twice(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CASH"
+        "payment_method": "cash"
     }).json()
 
     # Convert once
@@ -392,7 +396,7 @@ def test_update_expected_purchase(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Test",
-        "type": "EXPENSE"
+        "type": "expense"
     }).json()
 
     purchase = client.post("/expected-purchases/", json={
@@ -401,7 +405,7 @@ def test_update_expected_purchase(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CASH"
+        "payment_method": "cash"
     }).json()
 
     # Update
@@ -422,7 +426,7 @@ def test_cannot_update_converted_purchase(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Test",
-        "type": "EXPENSE"
+        "type": "expense"
     }).json()
 
     purchase = client.post("/expected-purchases/", json={
@@ -431,7 +435,7 @@ def test_cannot_update_converted_purchase(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CASH"
+        "payment_method": "cash"
     }).json()
 
     # Convert
@@ -451,7 +455,7 @@ def test_delete_expected_purchase(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Test",
-        "type": "EXPENSE"
+        "type": "expense"
     }).json()
 
     purchase = client.post("/expected-purchases/", json={
@@ -460,7 +464,7 @@ def test_delete_expected_purchase(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CASH"
+        "payment_method": "cash"
     }).json()
 
     response = client.delete(f"/expected-purchases/{purchase['id']}")
@@ -476,7 +480,7 @@ def test_cannot_delete_converted_purchase(client, test_db):
     participant = client.post("/participants/", json={"name": "Lu"}).json()
     category = client.post("/categories/", json={
         "name": "Test",
-        "type": "EXPENSE"
+        "type": "expense"
     }).json()
 
     purchase = client.post("/expected-purchases/", json={
@@ -485,7 +489,7 @@ def test_cannot_delete_converted_purchase(client, test_db):
         "expected_date": "2024-03-15",
         "category_id": category["id"],
         "participant_id": participant["id"],
-        "payment_method": "CASH"
+        "payment_method": "cash"
     }).json()
 
     # Convert

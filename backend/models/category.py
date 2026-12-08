@@ -20,7 +20,7 @@ class Category(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String, nullable=False, unique=True)
-    type = Column(SQLEnum(CategoryType), nullable=False)
+    type = Column(SQLEnum(CategoryType, values_callable=lambda x: [e.value for e in x]), nullable=False)
     is_personal = Column(Boolean, default=False, nullable=False)
     allows_credit = Column(Boolean, default=False, nullable=False)
     parent_id = Column(UUID(as_uuid=True), ForeignKey("categories.id"), nullable=True)

@@ -28,12 +28,12 @@ def upgrade() -> None:
     )
 
     categorytype = sa.Enum('income', 'expense', name='categorytype')
-    categorytype.create(op.get_bind())
+    categorytype.create(op.get_bind(), checkfirst=True)
     op.create_table(
         'categories',
         sa.Column('id', postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column('name', sa.String(), nullable=False),
-        sa.Column('type', sa.Enum('income', 'expense', name='categorytype'), nullable=False),
+        sa.Column('type', sa.Enum('income', 'expense', name='categorytype', create_type=False), nullable=False),
         sa.Column('is_personal', sa.Boolean(), nullable=False),
         sa.Column('allows_credit', sa.Boolean(), nullable=False),
         sa.Column('parent_id', postgresql.UUID(as_uuid=True), nullable=True),
@@ -68,7 +68,7 @@ def upgrade() -> None:
     )
 
     paymentmethod = sa.Enum('cash', 'debit', 'credit', name='paymentmethod')
-    paymentmethod.create(op.get_bind())
+    paymentmethod.create(op.get_bind(), checkfirst=True)
     op.create_table(
         'transactions',
         sa.Column('id', postgresql.UUID(as_uuid=True), nullable=False),
@@ -76,7 +76,7 @@ def upgrade() -> None:
         sa.Column('amount', sa.Numeric(10, 2), nullable=False),
         sa.Column('category_id', postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column('participant_id', postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column('payment_method', sa.Enum('cash', 'debit', 'credit', name='paymentmethod'), nullable=False),
+        sa.Column('payment_method', sa.Enum('cash', 'debit', 'credit', name='paymentmethod', create_type=False), nullable=False),
         sa.Column('card_id', postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column('debit_card_id', postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column('is_credit', sa.Boolean(), nullable=False),
@@ -182,7 +182,7 @@ def upgrade() -> None:
         sa.Column('expected_date', sa.String(10), nullable=False),
         sa.Column('category_id', postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column('participant_id', postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column('payment_method', sa.Enum('cash', 'debit', 'credit', name='paymentmethod'), nullable=False),
+        sa.Column('payment_method', sa.Enum('cash', 'debit', 'credit', name='paymentmethod', create_type=False), nullable=False),
         sa.Column('card_id', postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column('installment_count', sa.Integer(), nullable=True),
         sa.Column('converted_to_transaction', sa.Boolean(), nullable=False),

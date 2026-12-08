@@ -1,14 +1,179 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Edit, Trash2, TrendingUp, TrendingDown, X, Save } from 'lucide-react';
+import { Plus, Edit, TrendingUp, TrendingDown, X, Save } from 'lucide-react';
 import { budgetApi, categoriesApi } from '../services/api';
 import { getCurrentMonth } from '../utils/formatters';
 
+function Modal({ onClose, children }) {
+  return (
+    <div
+      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-surface rounded-xl border border-border shadow-lg w-full max-w-lg max-h-[90vh] overflow-y-auto"
+        onClick={e => e.stopPropagation()}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, children }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="text-sm font-semibold text-text">{label}</label>
+      {children}
+    </div>
+  );
+}
+
+// For expenses: less spent = better. For income: more earned = better.
+function statusClasses(percentage, variance, isIncome) {
+  if (isIncome) {
+    // variance <= 0 means actual >= budgeted (hit or exceeded goal) → great
+    if (variance <= 0) return { bar: 'bg-success', text: 'text-success' };
+    // variance > 0 means actual < budgeted (short of goal)
+    if (percentage >= 70) return { bar: 'bg-warning', text: 'text-warning' };
+    return { bar: 'bg-expense', text: 'text-expense' };
+  }
+  // Expense logic
+  if (variance < 0) return { bar: 'bg-expense', text: 'text-expense' };
+  if (percentage >= 90) return { bar: 'bg-warning', text: 'text-warning' };
+  return { bar: 'bg-success', text: 'text-success' };
+}
+
+function diffLabel(variance, isIncome) {
+  if (isIncome) {
+    if (variance < 0) return 'superado';
+    if (variance === 0) return 'cumplido';
+    return 'por alcanzar';
+  }
+  return variance < 0 ? 'excedido' : 'por debajo';
+}
+
+function CategoryRow({ category, isSubcategory, isIncome, onEdit }) {
+  const hasBudget = category.budgeted > 0;
+  const { bar, text } = statusClasses(category.percentage, category.variance, isIncome);
+
+  return (
+    <tr className="border-b border-border hover:bg-surface-raised">
+      <td className={`py-3 pr-4 ${isSubcategory ? 'pl-10' : 'pl-4'}`}>
+        <div className="flex items-center gap-2">
+          <span className={isSubcategory ? 'text-sm text-text-secondary' : 'font-semibold text-text'}>
+            {category.name}
+          </span>
+          {hasBudget && (
+            <button
+              onClick={() => onEdit(category.id)}
+              className="p-0.5 text-primary opacity-60 hover:opacity-100 transition-opacity"
+              title="Editar presupuesto"
+            >
+              <Edit size={13} />
+            </button>
+          )}
+        </div>
+      </td>
+      <td className="py-3 px-4 text-right tabular-nums text-sm">
+        S/ {category.budgeted.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+      </td>
+      <td className="py-3 px-4 text-right tabular-nums text-sm">
+        S/ {category.actual.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+      </td>
+      <td className={`py-3 px-4 text-right tabular-nums text-sm font-semibold ${text}`}>
+        S/ {Math.abs(category.variance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+        <span className="ml-1 font-normal text-xs">{diffLabel(category.variance, isIncome)}</span>
+      </td>
+      <td className="py-3 px-4">
+        <div className="flex items-center justify-end gap-2">
+          <div className="w-14 h-2 bg-border rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${bar}`}
+              style={{ width: `${Math.min(category.percentage, 100)}%` }}
+            />
+          </div>
+          <span className={`text-xs font-semibold min-w-[42px] text-right tabular-nums ${text}`}>
+            {category.percentage}%
+          </span>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+function CategorySection({ title, data, icon, isIncome, onEdit }) {
+  if (!data || data.categories.length === 0) return null;
+  const { text: totalText } = statusClasses(
+    data.total_budgeted > 0 ? Math.round((data.total_actual / data.total_budgeted) * 100) : 0,
+    data.variance,
+    isIncome
+  );
+
+  return (
+    <div className="bg-surface rounded-xl border border-border shadow-sm mb-6">
+      <div className="flex items-center gap-3 p-5 pb-4 border-b border-border">
+        {icon}
+        <h3 className="font-heading font-semibold text-base text-text">{title}</h3>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse">
+          <thead>
+            <tr className="border-b-2 border-primary">
+              <th className="text-left py-3 pl-4 pr-4 text-xs font-semibold text-text-secondary uppercase tracking-wide">Categoría</th>
+              <th className="text-right py-3 px-4 text-xs font-semibold text-text-secondary uppercase tracking-wide">Presupuestado</th>
+              <th className="text-right py-3 px-4 text-xs font-semibold text-text-secondary uppercase tracking-wide">Real</th>
+              <th className="text-right py-3 px-4 text-xs font-semibold text-text-secondary uppercase tracking-wide">Diferencia</th>
+              <th className="text-right py-3 px-4 text-xs font-semibold text-text-secondary uppercase tracking-wide">Progreso</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.categories.map(category => (
+              <React.Fragment key={category.id}>
+                <CategoryRow category={category} isSubcategory={false} isIncome={isIncome} onEdit={onEdit} />
+                {category.subcategories?.map(subcat => (
+                  <CategoryRow key={subcat.id} category={subcat} isSubcategory={true} isIncome={isIncome} onEdit={onEdit} />
+                ))}
+              </React.Fragment>
+            ))}
+            <tr className="border-t-2 border-primary bg-surface-raised font-bold">
+              <td className="py-3 pl-4 pr-4 text-sm font-semibold text-text">Total {title}</td>
+              <td className="py-3 px-4 text-right tabular-nums text-sm">
+                S/ {data.total_budgeted.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </td>
+              <td className="py-3 px-4 text-right tabular-nums text-sm">
+                S/ {data.total_actual.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </td>
+              <td className={`py-3 px-4 text-right tabular-nums text-sm font-semibold ${totalText}`}>
+                S/ {Math.abs(data.variance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                <span className="ml-1 font-normal text-xs">{diffLabel(data.variance, isIncome)}</span>
+              </td>
+              <td className="py-3 px-4" />
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+const MONTHS = [
+  { value: '01', label: 'Enero' }, { value: '02', label: 'Febrero' },
+  { value: '03', label: 'Marzo' }, { value: '04', label: 'Abril' },
+  { value: '05', label: 'Mayo' }, { value: '06', label: 'Junio' },
+  { value: '07', label: 'Julio' }, { value: '08', label: 'Agosto' },
+  { value: '09', label: 'Septiembre' }, { value: '10', label: 'Octubre' },
+  { value: '11', label: 'Noviembre' }, { value: '12', label: 'Diciembre' },
+];
+const YEARS = Array.from({ length: 5 }, (_, i) => String(new Date().getFullYear() - 1 + i));
+
 export default function Budget() {
   const [budgetData, setBudgetData] = useState(null);
-  const [budgetEntries, setBudgetEntries] = useState([]); // Raw budget entries with IDs
+  const [budgetEntries, setBudgetEntries] = useState([]);
   const [categories, setCategories] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonth());
-  const [tempMonth, setTempMonth] = useState(getCurrentMonth());
+  const curM = getCurrentMonth();
+  const [tempMonthPart, setTempMonthPart] = useState(curM.slice(5, 7));
+  const [tempYearPart, setTempYearPart] = useState(curM.slice(0, 4));
   const [showModal, setShowModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -63,14 +228,10 @@ export default function Budget() {
   };
 
   const handleEditBudget = (categoryId) => {
-    // Find the budget entry for this category
     const budgetEntry = budgetEntries.find(b => b.category_id === categoryId);
     if (!budgetEntry) return;
-
-    // Find the category to get parent info
     const category = categories.find(c => c.id === categoryId);
     const parentId = category?.parent_id || categoryId;
-
     setBudgetForm({
       parent_category_id: parentId,
       category_id: categoryId,
@@ -83,12 +244,10 @@ export default function Budget() {
   const handleSaveBudget = async () => {
     try {
       if (editingBudget) {
-        // Update existing budget
         await budgetApi.update(editingBudget.id, {
           budgeted_amount: parseFloat(budgetForm.budgeted_amount)
         });
       } else {
-        // Create new budget
         await budgetApi.create({
           month: selectedMonth,
           category_id: budgetForm.category_id,
@@ -105,9 +264,7 @@ export default function Budget() {
 
   const getPreviousMonth = (month) => {
     const [year, monthNum] = month.split('-').map(Number);
-    if (monthNum === 1) {
-      return `${year - 1}-12`;
-    }
+    if (monthNum === 1) return `${year - 1}-12`;
     return `${year}-${String(monthNum - 1).padStart(2, '0')}`;
   };
 
@@ -122,287 +279,152 @@ export default function Budget() {
     }
   };
 
-  const renderCategoryRow = (category, isSubcategory = false) => {
-    const isOverBudget = category.variance < 0;
-    const isNearBudget = category.percentage >= 90 && category.percentage < 100;
-    const hasBudget = category.budgeted > 0;
-
-    let statusColor = '#569B85'; // Green - under budget
-    if (isOverBudget) statusColor = '#E78484'; // Red - over budget
-    else if (isNearBudget) statusColor = '#FFC145'; // Yellow - near budget
-
-    return (
-      <tr
-        key={category.id}
-        style={{
-          borderBottom: '1px solid #e0e0e0',
-          background: isSubcategory ? 'transparent' : '#f9f9f9'
-        }}
-      >
-        <td style={{
-          padding: '0.75rem 1rem',
-          paddingLeft: isSubcategory ? '3rem' : '1rem',
-          fontWeight: isSubcategory ? 400 : 600
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            {category.name}
-            {hasBudget && (
-              <button
-                onClick={() => handleEditBudget(category.id)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  padding: '0.25rem',
-                  display: 'flex',
-                  color: 'var(--primary)',
-                  opacity: 0.6
-                }}
-                title="Editar presupuesto"
-              >
-                <Edit size={14} />
-              </button>
-            )}
-          </div>
-        </td>
-        <td style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>
-          S/ {category.budgeted.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-        </td>
-        <td style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>
-          S/ {category.actual.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-        </td>
-        <td style={{
-          padding: '0.75rem 1rem',
-          textAlign: 'right',
-          color: isOverBudget ? '#E78484' : '#569B85',
-          fontWeight: 600
-        }}>
-          S/ {Math.abs(category.variance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          {isOverBudget ? ' excedido' : ' por debajo'}
-        </td>
-        <td style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.5rem' }}>
-            <div style={{
-              width: '60px',
-              height: '8px',
-              background: '#e0e0e0',
-              borderRadius: '4px',
-              overflow: 'hidden'
-            }}>
-              <div style={{
-                width: `${Math.min(category.percentage, 100)}%`,
-                height: '100%',
-                background: statusColor,
-                transition: 'width 0.3s'
-              }} />
-            </div>
-            <span style={{
-              minWidth: '50px',
-              color: statusColor,
-              fontWeight: 600
-            }}>
-              {category.percentage}%
-            </span>
-          </div>
-        </td>
-      </tr>
-    );
-  };
-
-  const renderCategorySection = (title, data, icon) => {
-    if (!data || data.categories.length === 0) return null;
-
-    return (
-      <div className="card" style={{ marginBottom: '1.5rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
-          {icon}
-          <h3 style={{ margin: 0 }}>{title}</h3>
-        </div>
-
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ borderBottom: '2px solid var(--primary)' }}>
-                <th style={{ textAlign: 'left', padding: '1rem' }}>Categoría</th>
-                <th style={{ textAlign: 'right', padding: '1rem' }}>Presupuestado</th>
-                <th style={{ textAlign: 'right', padding: '1rem' }}>Real</th>
-                <th style={{ textAlign: 'right', padding: '1rem' }}>Diferencia</th>
-                <th style={{ textAlign: 'right', padding: '1rem' }}>Progreso</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.categories.map(category => (
-                <React.Fragment key={category.id}>
-                  {renderCategoryRow(category, false)}
-                  {category.subcategories?.map(subcat => renderCategoryRow(subcat, true))}
-                </React.Fragment>
-              ))}
-              <tr style={{ borderTop: '2px solid var(--primary)', background: '#f0f0f0', fontWeight: 700 }}>
-                <td style={{ padding: '1rem' }}>Total {title}</td>
-                <td style={{ padding: '1rem', textAlign: 'right' }}>
-                  S/ {data.total_budgeted.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </td>
-                <td style={{ padding: '1rem', textAlign: 'right' }}>
-                  S/ {data.total_actual.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </td>
-                <td style={{
-                  padding: '1rem',
-                  textAlign: 'right',
-                  color: data.variance < 0 ? '#E78484' : '#569B85'
-                }}>
-                  S/ {Math.abs(data.variance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  {data.variance < 0 ? ' excedido' : ' por debajo'}
-                </td>
-                <td style={{ padding: '1rem' }}></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    );
-  };
-
   if (loading) {
     return (
-      <div className="page">
-        <div style={{ textAlign: 'center', padding: '4rem' }}>
-          <p style={{ fontSize: '1.2rem', color: 'var(--text-secondary)' }}>Cargando datos del presupuesto...</p>
+      <div className="p-4 md:p-6 max-w-7xl mx-auto pb-24 md:pb-6">
+        <div className="flex items-center justify-center py-20">
+          <p className="text-text-secondary">Cargando datos del presupuesto...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="page">
-      <div className="page-header">
+    <div className="p-4 md:p-6 max-w-7xl mx-auto pb-24 md:pb-6">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
         <div>
-          <h1>Presupuesto</h1>
-          <p className="text-secondary">Seguimiento mensual: presupuesto vs real</p>
+          <h1 className="font-heading font-bold text-2xl text-text">Presupuesto</h1>
+          <p className="text-text-secondary text-sm mt-0.5">Seguimiento mensual: presupuesto vs real</p>
           {error && (
-            <div style={{
-              marginTop: '0.5rem',
-              padding: '0.5rem',
-              background: '#FFF3CD',
-              border: '1px solid var(--warning)',
-              borderRadius: '0.5rem',
-              fontSize: '0.85rem'
-            }}>
+            <div className="mt-2 px-3 py-2 bg-yellow-50 border border-warning rounded-lg text-sm text-warning">
               ⚠️ Error: {error}
             </div>
           )}
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
-          <button className="btn" onClick={handleCopyFromPreviousMonth} title="Copiar presupuestos del mes anterior">
+        <div className="flex gap-2 flex-wrap items-center">
+          {/* Month picker — two selects */}
+          <div className="flex bg-surface rounded-xl border border-border shadow-sm overflow-hidden">
+            <select
+              value={tempMonthPart}
+              onChange={e => setTempMonthPart(e.target.value)}
+              className="px-3 py-2.5 text-sm bg-transparent border-none outline-none text-text"
+            >
+              {MONTHS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+            </select>
+            <select
+              value={tempYearPart}
+              onChange={e => setTempYearPart(e.target.value)}
+              className="px-2 py-2.5 text-sm bg-transparent border-none outline-none text-text border-l border-border"
+            >
+              {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+            <button
+              className="px-4 py-2.5 bg-primary text-white text-sm font-medium hover:bg-primary-hover transition-colors border-l border-primary-hover"
+              onClick={() => setSelectedMonth(`${tempYearPart}-${tempMonthPart}`)}
+            >
+              Aplicar
+            </button>
+          </div>
+          <button
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border bg-surface text-sm font-medium text-text hover:bg-surface-raised transition-colors shadow-sm"
+            onClick={handleCopyFromPreviousMonth}
+          >
             Copiar anterior
           </button>
-          <button className="btn btn-primary" onClick={handleAddBudget}>
-            <Plus size={20} />
+          <button
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary-hover transition-colors shadow-sm"
+            onClick={handleAddBudget}
+          >
+            <Plus size={16} />
             Nuevo presupuesto
           </button>
         </div>
       </div>
 
-      {/* Month Selector */}
-      <div className="card" style={{ marginBottom: '1.5rem' }}>
-        <label htmlFor="month" style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600 }}>
-          Seleccionar mes
-        </label>
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-          <input
-            type="month"
-            id="month"
-            value={tempMonth}
-            onChange={(e) => setTempMonth(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                setSelectedMonth(tempMonth);
-              }
-            }}
-            className="input"
-            style={{ maxWidth: '200px' }}
-          />
-          <button
-            className="btn btn-primary"
-            onClick={() => setSelectedMonth(tempMonth)}
-            style={{ padding: '0.75rem 1.5rem' }}
-          >
-            Aplicar
-          </button>
-        </div>
-        <small style={{ display: 'block', marginTop: '0.25rem', color: '#666' }}>
-          Haz clic en Aplicar o presiona Enter para actualizar.
-        </small>
-      </div>
-
       {budgetData && (
         <>
-          {/* Summary Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
-            <div className="card" style={{ background: 'linear-gradient(135deg, var(--primary), var(--primary-dark))', color: 'white' }}>
-              <p style={{ opacity: 0.9, marginBottom: '0.5rem' }}>Ingresos presupuestados</p>
-              <h2 style={{ margin: 0 }}>S/ {budgetData.income.total_budgeted.toLocaleString()}</h2>
-            </div>
-            <div className="card" style={{ background: 'linear-gradient(135deg, #569B85, #3d7a61)', color: 'white' }}>
-              <p style={{ opacity: 0.9, marginBottom: '0.5rem' }}>Ingresos reales</p>
-              <h2 style={{ margin: 0 }}>S/ {budgetData.income.total_actual.toLocaleString()}</h2>
-            </div>
-            <div className="card" style={{ background: 'linear-gradient(135deg, var(--accent), #c66666)', color: 'white' }}>
-              <p style={{ opacity: 0.9, marginBottom: '0.5rem' }}>Gastos presupuestados</p>
-              <h2 style={{ margin: 0 }}>S/ {budgetData.expenses.total_budgeted.toLocaleString()}</h2>
-            </div>
-            <div className="card" style={{ background: 'linear-gradient(135deg, #E78484, #c66666)', color: 'white' }}>
-              <p style={{ opacity: 0.9, marginBottom: '0.5rem' }}>Gastos reales</p>
-              <h2 style={{ margin: 0 }}>S/ {budgetData.expenses.total_actual.toLocaleString()}</h2>
-            </div>
-            <div className="card" style={{
-              background: budgetData.net.actual >= 0
-                ? 'linear-gradient(135deg, var(--secondary), #e6a830)'
-                : 'linear-gradient(135deg, #8a5a44, #5c3a2e)',
-              color: 'white'
-            }}>
-              <p style={{ opacity: 0.9, marginBottom: '0.5rem' }}>Neto (presupuestado)</p>
-              <h2 style={{ margin: 0 }}>S/ {budgetData.net.budgeted.toLocaleString()}</h2>
-            </div>
-            <div className="card" style={{
-              background: budgetData.net.actual >= 0
-                ? 'linear-gradient(135deg, #569B85, #3d7a61)'
-                : 'linear-gradient(135deg, var(--accent), #c66666)',
-              color: 'white'
-            }}>
-              <p style={{ opacity: 0.9, marginBottom: '0.5rem' }}>Neto (real)</p>
-              <h2 style={{ margin: 0 }}>S/ {budgetData.net.actual.toLocaleString()}</h2>
-            </div>
+          {/* Summary Cards — 2 rows: Presupuestado / Real */}
+          <div className="mb-6 space-y-3">
+            {[
+              {
+                rowLabel: 'Presupuestado',
+                items: [
+                  { label: 'Ingresos', value: budgetData.income.total_budgeted,   color: 'text-income',  border: 'border-l-income'  },
+                  { label: 'Gastos',   value: budgetData.expenses.total_budgeted,  color: 'text-expense', border: 'border-l-expense' },
+                  { label: 'Neto',     value: budgetData.net.budgeted,
+                    color:  budgetData.net.budgeted >= 0 ? 'text-income'  : 'text-expense',
+                    border: budgetData.net.budgeted >= 0 ? 'border-l-income' : 'border-l-expense' },
+                ],
+              },
+              {
+                rowLabel: 'Real',
+                items: [
+                  { label: 'Ingresos', value: budgetData.income.total_actual,    color: 'text-income',  border: 'border-l-income'  },
+                  { label: 'Gastos',   value: budgetData.expenses.total_actual,   color: 'text-expense', border: 'border-l-expense' },
+                  { label: 'Neto',     value: budgetData.net.actual,
+                    color:  budgetData.net.actual >= 0 ? 'text-income'  : 'text-expense',
+                    border: budgetData.net.actual >= 0 ? 'border-l-income' : 'border-l-expense' },
+                ],
+              },
+            ].map(({ rowLabel, items }) => (
+              <div key={rowLabel} className="space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-text-muted px-1">{rowLabel}</p>
+                <div className="grid grid-cols-3 gap-2 md:gap-3">
+                  {items.map(({ label, value, color, border }) => (
+                    <div key={label} className={`bg-surface rounded-xl border border-border shadow-sm p-3 md:p-4 border-l-4 ${border}`}>
+                      <p className="text-xs text-text-secondary mb-1">{label}</p>
+                      <p className={`font-heading font-bold text-base md:text-xl tabular-nums ${color}`}>
+                        S/ {value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
 
-          {/* Income Budget Table */}
-          {renderCategorySection(
-            'Ingresos',
-            budgetData.income,
-            <TrendingUp size={24} style={{ color: 'var(--primary)' }} />
-          )}
+          {/* Income Table */}
+          <CategorySection
+            title="Ingresos"
+            data={budgetData.income}
+            icon={<TrendingUp size={20} className="text-income" />}
+            isIncome={true}
+            onEdit={handleEditBudget}
+          />
 
-          {/* Expense Budget Table */}
-          {renderCategorySection(
-            'Gastos',
-            budgetData.expenses,
-            <TrendingDown size={24} style={{ color: 'var(--accent)' }} />
-          )}
+          {/* Expense Table */}
+          <CategorySection
+            title="Gastos"
+            data={budgetData.expenses}
+            icon={<TrendingDown size={20} className="text-expense" />}
+            isIncome={false}
+            onEdit={handleEditBudget}
+          />
 
-          {/* No data message */}
+          {/* Empty state */}
           {budgetData.income.total_budgeted === 0 && budgetData.expenses.total_budgeted === 0 && (
-            <div className="card" style={{ textAlign: 'center', padding: '3rem' }}>
-              <h3 style={{ marginBottom: '0.5rem' }}>No hay presupuesto configurado para {selectedMonth}</h3>
-              <p className="text-secondary" style={{ marginBottom: '1.5rem' }}>
+            <div className="bg-surface rounded-xl border border-border shadow-sm p-10 text-center">
+              <h3 className="font-heading font-semibold text-text mb-1">
+                No hay presupuesto configurado para {selectedMonth}
+              </h3>
+              <p className="text-text-secondary text-sm mb-6">
                 Aún no has configurado presupuestos para este mes
               </p>
-              <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-                <button className="btn btn-primary" onClick={handleCopyFromPreviousMonth}>
-                  <Plus size={20} />
+              <div className="flex gap-3 justify-center flex-wrap">
+                <button
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary-hover transition-colors"
+                  onClick={handleCopyFromPreviousMonth}
+                >
+                  <Plus size={16} />
                   Copiar del mes anterior
                 </button>
-                <button className="btn" onClick={handleAddBudget}>
-                  <Plus size={20} />
-                  Agregar presupuesto manualmente
+                <button
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border bg-surface text-sm font-medium text-text hover:bg-surface-raised transition-colors"
+                  onClick={handleAddBudget}
+                >
+                  <Plus size={16} />
+                  Agregar manualmente
                 </button>
               </div>
             </div>
@@ -410,159 +432,103 @@ export default function Budget() {
         </>
       )}
 
-      {/* Add/Edit Budget Modal */}
+      {/* Add/Edit Modal */}
       {showModal && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            background: 'rgba(0,0,0,0.5)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000
-          }}
-          onClick={() => setShowModal(false)}
-        >
-          <div
-            className="card"
-            style={{
-              maxWidth: '500px',
-              width: '90%',
-              maxHeight: '90vh',
-              overflow: 'auto'
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-              <h2 style={{ margin: 0 }}>{editingBudget ? 'Editar presupuesto' : 'Nuevo presupuesto'}</h2>
-              <button
-                onClick={() => {
-                  setShowModal(false);
-                  setEditingBudget(null);
-                }}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  padding: '0.5rem',
-                  display: 'flex'
-                }}
-              >
-                <X size={24} />
-              </button>
-            </div>
+        <Modal onClose={() => { setShowModal(false); setEditingBudget(null); }}>
+          <div className="flex items-center justify-between p-5 border-b border-border">
+            <h2 className="font-heading font-semibold text-lg text-text">
+              {editingBudget ? 'Editar presupuesto' : 'Nuevo presupuesto'}
+            </h2>
+            <button
+              onClick={() => { setShowModal(false); setEditingBudget(null); }}
+              className="p-2 rounded-lg text-text-muted hover:bg-surface-raised hover:text-text transition-colors"
+            >
+              <X size={20} />
+            </button>
+          </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              {!editingBudget && (
-                <>
-                  <div>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600 }}>
-                      Categoría padre *
-                    </label>
+          <div className="p-5 flex flex-col gap-4">
+            {!editingBudget && (
+              <>
+                <Field label="Categoría padre *">
+                  <select
+                    value={budgetForm.parent_category_id}
+                    onChange={(e) => setBudgetForm({
+                      ...budgetForm,
+                      parent_category_id: e.target.value,
+                      category_id: ''
+                    })}
+                    className="input"
+                  >
+                    <option value="">Seleccionar categoría padre</option>
+                    {categories
+                      .filter(c => !c.parent_id)
+                      .map(parent => (
+                        <option key={parent.id} value={parent.id}>{parent.name}</option>
+                      ))}
+                  </select>
+                </Field>
+
+                {budgetForm.parent_category_id && (
+                  <Field label="Subcategoría *">
                     <select
-                      value={budgetForm.parent_category_id}
-                      onChange={(e) => setBudgetForm({
-                        ...budgetForm,
-                        parent_category_id: e.target.value,
-                        category_id: '' // Reset subcategory when parent changes
-                      })}
+                      value={budgetForm.category_id}
+                      onChange={(e) => setBudgetForm({ ...budgetForm, category_id: e.target.value })}
                       className="input"
                     >
-                      <option value="">Seleccionar categoría padre</option>
+                      <option value="">Seleccionar subcategoría</option>
+                      <option value={budgetForm.parent_category_id}>
+                        {categories.find(c => c.id === budgetForm.parent_category_id)?.name} (Total)
+                      </option>
                       {categories
-                        .filter(c => !c.parent_id)
-                        .map(parent => (
-                          <option key={parent.id} value={parent.id}>
-                            {parent.name}
-                          </option>
+                        .filter(c => c.parent_id === budgetForm.parent_category_id)
+                        .map(child => (
+                          <option key={child.id} value={child.id}>{child.name}</option>
                         ))}
                     </select>
-                  </div>
+                  </Field>
+                )}
+              </>
+            )}
 
-                  {budgetForm.parent_category_id && (
-                    <div>
-                      <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600 }}>
-                        Subcategoría *
-                      </label>
-                      <select
-                        value={budgetForm.category_id}
-                        onChange={(e) => setBudgetForm({ ...budgetForm, category_id: e.target.value })}
-                        className="input"
-                      >
-                        <option value="">Seleccionar subcategoría</option>
-                        <option value={budgetForm.parent_category_id}>
-                          {categories.find(c => c.id === budgetForm.parent_category_id)?.name} (Total)
-                        </option>
-                        {categories
-                          .filter(c => c.parent_id === budgetForm.parent_category_id)
-                          .map(child => (
-                            <option key={child.id} value={child.id}>
-                              {child.name}
-                            </option>
-                          ))}
-                      </select>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {editingBudget && (
-                <div>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600 }}>
-                    Categoría
-                  </label>
-                  <div style={{
-                    padding: '0.75rem',
-                    background: '#f5f5f5',
-                    borderRadius: '0.5rem',
-                    fontWeight: 600
-                  }}>
-                    {categories.find(c => c.id === budgetForm.category_id)?.name}
-                  </div>
+            {editingBudget && (
+              <Field label="Categoría">
+                <div className="px-3 py-2.5 bg-surface-raised rounded-lg text-sm font-semibold text-text border border-border">
+                  {categories.find(c => c.id === budgetForm.category_id)?.name}
                 </div>
-              )}
+              </Field>
+            )}
 
-              <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600 }}>
-                  Monto presupuestado *
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={budgetForm.budgeted_amount}
-                  onChange={(e) => setBudgetForm({ ...budgetForm, budgeted_amount: e.target.value })}
-                  className="input"
-                  placeholder="0.00"
-                />
-              </div>
+            <Field label="Monto presupuestado *">
+              <input
+                type="number"
+                step="0.01"
+                value={budgetForm.budgeted_amount}
+                onChange={(e) => setBudgetForm({ ...budgetForm, budgeted_amount: e.target.value })}
+                className="input"
+                placeholder="0.00"
+              />
+            </Field>
 
-              <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
-                <button
-                  className="btn btn-primary"
-                  onClick={handleSaveBudget}
-                  style={{ flex: 1 }}
-                >
-                  <Save size={16} />
-                  Guardar
-                </button>
-                <button
-                  className="btn"
-                  onClick={() => setShowModal(false)}
-                  style={{ flex: 1 }}
-                >
-                  <X size={16} />
-                  Cancelar
-                </button>
-              </div>
+            <div className="flex gap-3 mt-2">
+              <button
+                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary-hover transition-colors"
+                onClick={handleSaveBudget}
+              >
+                <Save size={16} />
+                Guardar
+              </button>
+              <button
+                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-lg border border-border bg-surface text-sm font-medium text-text hover:bg-surface-raised transition-colors"
+                onClick={() => setShowModal(false)}
+              >
+                <X size={16} />
+                Cancelar
+              </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );
 }
-

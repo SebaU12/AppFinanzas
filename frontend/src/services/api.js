@@ -170,8 +170,9 @@ export const installmentsApi = {
     if (params.credit_card_id) query.append('credit_card_id', params.credit_card_id);
     if (params.month) query.append('month', params.month);
     if (params.paid !== undefined) query.append('paid', params.paid);
+    query.append('limit', params.limit ?? 1000);
     const qs = query.toString();
-    return api.get(qs ? `/installments?${qs}` : '/installments');
+    return api.get(`/installments?${qs}`);
   },
   getByMonth: (month) => api.get(`/installments/month/${month}`),
   markPaid: (id, paid = true, debitCardId = null, paidDate = null) => {

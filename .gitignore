@@ -43,3 +43,9 @@ htmlcov/
 # Sensitive / personal files
 credentials.txt
 chat.txt
+DESIGN.md
+design.json
+
+# direnv
+backend/.direnv/
+backend/.envrc

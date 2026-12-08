@@ -1,30 +1,39 @@
 import { useState, useEffect } from 'react';
-import { Users, Calculator, CheckCircle, XCircle } from 'lucide-react';
+import { Users, Calculator, CheckCircle, XCircle, ArrowRight } from 'lucide-react';
 import { reimbursementsApi } from '../services/api';
 import { getCurrentMonth } from '../utils/formatters';
+
+const fmt = (n) =>
+  n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const MONTHS = [
+  { value: '01', label: 'Enero' }, { value: '02', label: 'Febrero' },
+  { value: '03', label: 'Marzo' }, { value: '04', label: 'Abril' },
+  { value: '05', label: 'Mayo' }, { value: '06', label: 'Junio' },
+  { value: '07', label: 'Julio' }, { value: '08', label: 'Agosto' },
+  { value: '09', label: 'Septiembre' }, { value: '10', label: 'Octubre' },
+  { value: '11', label: 'Noviembre' }, { value: '12', label: 'Diciembre' },
+];
+const YEARS = Array.from({ length: 5 }, (_, i) => String(new Date().getFullYear() - 1 + i));
 
 export default function Reimbursements() {
   const [reimbursements, setReimbursements] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonth());
-  const [tempMonth, setTempMonth] = useState(getCurrentMonth()); // Temporary value for input
+  const curM = getCurrentMonth();
+  const [tempMonthPart, setTempMonthPart] = useState(curM.slice(5, 7));
+  const [tempYearPart, setTempYearPart] = useState(curM.slice(0, 4));
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    fetchReimbursements();
-  }, [selectedMonth]);
+  useEffect(() => { fetchReimbursements(); }, [selectedMonth]);
 
   const fetchReimbursements = async () => {
     try {
       setLoading(true);
       setError(null);
-
       const data = await reimbursementsApi.getByMonth(selectedMonth);
-
-      // API returns a single reimbursement object, not an array
       if (data) {
-        // Map participant details with proper balance calculation
         const participantDetails = data.details?.map(detail => ({
           participantId: detail.participant_id,
           participantName: detail.participant?.name || 'Desconocido',
@@ -35,30 +44,22 @@ export default function Reimbursements() {
           percentage: parseFloat(detail.percentage || 0)
         })) || [];
 
-        // Build summary
         setSummary({
           totalSharedExpenses: parseFloat(data.total_shared_expenses || 0),
           totalSharedIncome: parseFloat(data.total_shared_income || 0),
           participants: participantDetails,
           status: data.finalized ? 'completed' : 'pending',
-          reimbursementId: data.id
         });
-
         setReimbursements(participantDetails);
       } else {
         setSummary(null);
         setReimbursements([]);
       }
     } catch (err) {
-      // Check if it's a "not found" error (no reimbursement calculated yet)
-      if (err.message && err.message.includes('not found')) {
-        // This is expected - no reimbursement has been calculated for this month yet
-        setError(null);
+      if (err.message?.includes('not found')) {
         setSummary(null);
         setReimbursements([]);
       } else {
-        // Actual error - log it and show error message
-        console.error('Error fetching reimbursements:', err);
         setError(err.message);
         setSummary(null);
         setReimbursements([]);
@@ -71,15 +72,8 @@ export default function Reimbursements() {
   const handleCalculate = async () => {
     try {
       setLoading(true);
-      const wasFinalized = summary?.status === 'completed';
       await reimbursementsApi.calculate(selectedMonth);
-      await fetchReimbursements(); // Refresh data
-
-      if (wasFinalized) {
-        alert('¡Reembolsos recalculados correctamente! (Se eliminó la finalización anterior)');
-      } else {
-        alert('¡Reembolsos calculados correctamente!');
-      }
+      await fetchReimbursements();
     } catch (err) {
       alert('Error al calcular reembolsos: ' + err.message);
     } finally {
@@ -91,213 +85,223 @@ export default function Reimbursements() {
     try {
       if (!summary) return;
       await reimbursementsApi.finalize(selectedMonth);
-      await fetchReimbursements(); // Refresh data
-      alert('¡Reembolso finalizado correctamente!');
+      await fetchReimbursements();
     } catch (err) {
       alert('Error al finalizar el reembolso: ' + err.message);
     }
   };
 
+  const debtor        = summary?.participants.find(p => p.balance < 0);
+  const creditor      = summary?.participants.find(p => p.balance > 0);
+  const transferAmt   = Math.abs(debtor?.balance || 0);
+  const netShared     = summary
+    ? summary.totalSharedExpenses - summary.totalSharedIncome
+    : 0;
+
   if (loading) {
     return (
-      <div className="page">
-        <div style={{ textAlign: 'center', padding: '4rem' }}>
-          <p style={{ fontSize: '1.2rem', color: 'var(--text-secondary)' }}>Cargando reembolsos...</p>
-        </div>
+      <div className="p-4 md:p-6 max-w-7xl mx-auto pb-24 md:pb-6 flex items-center justify-center py-20">
+        <p className="text-text-secondary">Cargando reembolsos...</p>
       </div>
     );
   }
 
   return (
-    <div className="page">
-      <div className="page-header">
+    <div className="p-4 md:p-6 max-w-7xl mx-auto pb-24 md:pb-6">
+
+      {/* ── Header ── */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
         <div>
-          <h1>Reembolsos</h1>
-          <p className="text-secondary">Liquidación de gastos compartidos</p>
+          <h1 className="font-heading font-bold text-2xl text-text">Reembolsos</h1>
+          <p className="text-text-secondary text-sm mt-0.5">Liquidación de gastos compartidos</p>
           {error && (
-            <div style={{
-              marginTop: '0.5rem',
-              padding: '0.5rem',
-              background: '#FFF3CD',
-              border: '1px solid var(--warning)',
-              borderRadius: '0.5rem',
-              fontSize: '0.85rem'
-            }}>
-              ⚠️ Usando datos de ejemplo: {error}
+            <div className="mt-2 px-3 py-2 bg-yellow-50 border border-warning rounded-lg text-sm text-warning">
+              ⚠️ {error}
             </div>
           )}
         </div>
-        <button className="btn btn-primary" onClick={handleCalculate}>
-          <Calculator size={20} />
-          Calcular
-        </button>
-      </div>
-
-      {/* Month Selector */}
-      <div className="card" style={{ marginBottom: '1.5rem' }}>
-        <label htmlFor="month" style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600 }}>
-          Seleccionar mes
-        </label>
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-          <input
-            type="month"
-            id="month"
-            value={tempMonth}
-            onChange={(e) => setTempMonth(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                setSelectedMonth(tempMonth);
-              }
-            }}
-            className="input"
-            style={{ maxWidth: '200px' }}
-          />
+        <div className="flex gap-2 flex-wrap items-center">
+          <div className="flex bg-surface rounded-xl border border-border shadow-sm overflow-hidden">
+            <select
+              value={tempMonthPart}
+              onChange={e => setTempMonthPart(e.target.value)}
+              className="px-3 py-2.5 text-sm bg-transparent border-none outline-none text-text"
+            >
+              {MONTHS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+            </select>
+            <select
+              value={tempYearPart}
+              onChange={e => setTempYearPart(e.target.value)}
+              className="px-2 py-2.5 text-sm bg-transparent border-none outline-none text-text border-l border-border"
+            >
+              {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+            <button
+              className="px-4 py-2.5 bg-primary text-white text-sm font-medium hover:bg-primary-hover transition-colors border-l border-primary-hover"
+              onClick={() => setSelectedMonth(`${tempYearPart}-${tempMonthPart}`)}
+            >
+              Aplicar
+            </button>
+          </div>
           <button
-            className="btn btn-primary"
-            onClick={() => setSelectedMonth(tempMonth)}
-            style={{ padding: '0.75rem 1.5rem' }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary-hover transition-colors shadow-sm"
+            onClick={handleCalculate}
           >
-            Aplicar
+            <Calculator size={16} />
+            Calcular
           </button>
         </div>
-        <small style={{ display: 'block', marginTop: '0.25rem', color: '#666' }}>
-          Haz clic en Aplicar o presiona Enter para actualizar.
-        </small>
       </div>
 
-      {/* Summary */}
-      {summary && (
-        <div className="card" style={{ marginBottom: '1.5rem', background: 'var(--primary)', color: 'white' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem' }}>
-            <Users size={32} />
-            <div>
-              <h2 style={{ margin: 0, marginBottom: '0.25rem' }}>Liquidación mensual</h2>
-              <p style={{ margin: 0, opacity: 0.9 }}>
-                Estado: {summary.status === 'completed' ? 'Finalizado' : 'Pendiente'}
-              </p>
-            </div>
+      {/* ── Empty state ── */}
+      {!summary && (
+        <div className="bg-surface rounded-xl border border-border shadow-sm flex flex-col items-center justify-center py-20 px-4 text-center">
+          <div className="w-14 h-14 rounded-full bg-surface-raised flex items-center justify-center mb-4">
+            <Calculator size={28} className="text-text-muted" />
           </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.5rem' }}>
-            <div>
-              <p style={{ opacity: 0.9, marginBottom: '0.25rem' }}>Gastos compartidos brutos</p>
-              <h3 style={{ margin: 0 }}>S/ {summary.totalSharedExpenses.toLocaleString()}</h3>
-              {summary.totalSharedIncome > 0 && (
-                <>
-                  <p style={{ opacity: 0.9, marginTop: '0.75rem', marginBottom: '0.25rem' }}>Ingresos compartidos</p>
-                  <h3 style={{ margin: 0 }}>- S/ {summary.totalSharedIncome.toLocaleString()}</h3>
-                  <p style={{ opacity: 0.9, marginTop: '0.75rem', marginBottom: '0.25rem' }}>Gasto neto compartido</p>
-                  <h3 style={{ margin: 0 }}>S/ {(summary.totalSharedExpenses - summary.totalSharedIncome).toLocaleString()}</h3>
-                </>
-              )}
-            </div>
-            {summary.participants.map(p => (
-              <div key={p.participantId}>
-                <p style={{ opacity: 0.9, marginBottom: '0.25rem' }}>
-                  Cuota esperada de {p.participantName} ({p.percentage}%)
-                </p>
-                <h3 style={{ margin: 0 }}>S/ {p.expectedShare.toLocaleString()}</h3>
-                <p style={{ opacity: 0.8, marginTop: '0.5rem', fontSize: '0.9rem' }}>
-                  Pagó: S/ {p.amountPaid.toLocaleString()}
-                  {p.amountReceived > 0 && ` • Recibió: S/ ${p.amountReceived.toLocaleString()}`}
-                  {' • '}
-                  Saldo: {p.balance >= 0 ? '+' : ''}S/ {p.balance.toLocaleString()}
-                </p>
-              </div>
-            ))}
-          </div>
-
-          {summary.status === 'pending' && (
-            <div style={{ marginTop: '1.5rem' }}>
-              <button
-                className="btn"
-                onClick={handleMarkPaid}
-                style={{
-                  background: 'white',
-                  color: 'var(--primary)',
-                  border: '2px solid white'
-                }}
-              >
-                <CheckCircle size={20} />
-                Finalizar reembolso
-              </button>
-            </div>
-          )}
+          <p className="font-semibold text-text mb-1">Sin reembolsos calculados</p>
+          <p className="text-sm text-text-secondary">
+            Haz clic en "Calcular" para generar los reembolsos de {selectedMonth}
+          </p>
         </div>
       )}
 
-      {/* Detailed Breakdown */}
-      <div className="card">
-        <h3 style={{ marginBottom: '1rem' }}>Detalle por participante</h3>
-        {reimbursements.length === 0 ? (
-          <div style={{
-            textAlign: 'center',
-            padding: '3rem 1rem',
-            color: 'var(--text-secondary)'
-          }}>
-            <Calculator size={48} style={{ opacity: 0.3, marginBottom: '1rem' }} />
-            <p style={{ fontSize: '1.1rem', marginBottom: '0.5rem' }}>Aún no se calculó ningún reembolso</p>
-            <p style={{ fontSize: '0.9rem' }}>
-              Haz clic en el botón "Calcular" de arriba para generar reembolsos para {selectedMonth}
-            </p>
+      {/* ── Settlement card — single unified view ── */}
+      {summary && (
+        <div className="bg-surface rounded-xl border border-border shadow-sm overflow-hidden">
+
+          {/* Card header */}
+          <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-primary-subtle flex items-center justify-center flex-shrink-0">
+                <Users size={18} className="text-primary" />
+              </div>
+              <h2 className="font-heading font-semibold text-base text-text">Liquidación mensual</h2>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full ${
+                summary.status === 'completed'
+                  ? 'bg-primary-subtle text-primary'
+                  : 'bg-amber-50 text-warning border border-amber-200'
+              }`}>
+                {summary.status === 'completed'
+                  ? <><CheckCircle size={11} /> Finalizado</>
+                  : 'Pendiente'}
+              </span>
+              {summary.status === 'pending' && (
+                <button
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-hover transition-colors"
+                  onClick={handleMarkPaid}
+                >
+                  <CheckCircle size={13} />
+                  Finalizar
+                </button>
+              )}
+            </div>
           </div>
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+
+          {/* Transfer directive — hero */}
+          {debtor && creditor && transferAmt > 0 && (
+            <div className="px-5 py-5 bg-primary-subtle border-b border-primary/10">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary/60 mb-2">
+                Transferencia pendiente
+              </p>
+              <div className="flex items-center gap-3 flex-wrap">
+                <span className="font-heading font-bold text-xl text-text">{debtor.participantName}</span>
+                <ArrowRight size={20} className="text-primary flex-shrink-0" />
+                <span className="font-heading font-bold text-3xl tabular-nums text-primary">
+                  S/ {fmt(transferAmt)}
+                </span>
+                <ArrowRight size={20} className="text-primary flex-shrink-0" />
+                <span className="font-heading font-bold text-xl text-text">{creditor.participantName}</span>
+              </div>
+            </div>
+          )}
+          {summary.status === 'completed' && (
+            <div className="px-5 py-4 bg-primary-subtle border-b border-primary/10">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary/60 mb-1">Liquidación completada</p>
+              <p className="text-sm text-primary font-medium">Los reembolsos de este mes han sido finalizados.</p>
+            </div>
+          )}
+
+          {/* Shared totals — compact info strip */}
+          <div className="px-5 py-3 bg-surface-raised border-b border-border flex flex-wrap gap-6 items-center">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-text-muted">Gastos brutos</span>
+              <span className="text-sm font-semibold tabular-nums text-expense">
+                S/ {fmt(summary.totalSharedExpenses)}
+              </span>
+            </div>
+            {summary.totalSharedIncome > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-text-muted">− Ingresos compartidos</span>
+                <span className="text-sm font-semibold tabular-nums text-income">
+                  S/ {fmt(summary.totalSharedIncome)}
+                </span>
+              </div>
+            )}
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-text-muted">Neto compartido</span>
+              <span className="text-sm font-bold tabular-nums text-text">
+                S/ {fmt(Math.abs(netShared))}
+              </span>
+            </div>
+          </div>
+
+          {/* Participant table */}
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse">
               <thead>
-                <tr style={{ borderBottom: '2px solid var(--primary)' }}>
-                  <th style={{ textAlign: 'left', padding: '1rem' }}>Participante</th>
-                  <th style={{ textAlign: 'right', padding: '1rem' }}>Porcentaje</th>
-                  <th style={{ textAlign: 'right', padding: '1rem' }}>Gastos pagados</th>
-                  <th style={{ textAlign: 'right', padding: '1rem' }}>Ingresos recibidos</th>
-                  <th style={{ textAlign: 'right', padding: '1rem' }}>Neto</th>
-                  <th style={{ textAlign: 'right', padding: '1rem' }}>Cuota esperada</th>
-                  <th style={{ textAlign: 'right', padding: '1rem' }}>Saldo</th>
-                  <th style={{ textAlign: 'center', padding: '1rem' }}>Estado</th>
+                <tr className="border-b border-border">
+                  <th className="text-left py-3 pl-5 pr-4 text-xs font-semibold text-text-secondary uppercase tracking-wide">Participante</th>
+                  <th className="text-right py-3 px-4 text-xs font-semibold text-text-secondary uppercase tracking-wide">Cuota</th>
+                  <th className="text-right py-3 px-4 text-xs font-semibold text-text-secondary uppercase tracking-wide">Pagó</th>
+                  <th className="text-right py-3 px-4 text-xs font-semibold text-text-secondary uppercase tracking-wide">Recibió</th>
+                  <th className="text-right py-3 px-4 text-xs font-semibold text-text-secondary uppercase tracking-wide">Neto</th>
+                  <th className="text-right py-3 px-4 text-xs font-semibold text-text-secondary uppercase tracking-wide">Saldo</th>
+                  <th className="text-center py-3 px-5 text-xs font-semibold text-text-secondary uppercase tracking-wide">Estado</th>
                 </tr>
               </thead>
               <tbody>
-                {reimbursements.map(detail => (
-                  <tr key={detail.participantId} style={{ borderBottom: '1px solid #e0e0e0' }}>
-                    <td style={{ padding: '1rem', fontWeight: 600 }}>{detail.participantName}</td>
-                    <td style={{ padding: '1rem', textAlign: 'right' }}>
-                      {detail.percentage}%
-                    </td>
-                    <td style={{ padding: '1rem', textAlign: 'right', fontWeight: 600 }}>
-                      S/ {detail.amountPaid.toLocaleString()}
-                    </td>
-                    <td style={{ padding: '1rem', textAlign: 'right', color: detail.amountReceived > 0 ? 'var(--primary)' : 'var(--text-secondary)' }}>
-                      {detail.amountReceived > 0 ? `S/ ${detail.amountReceived.toLocaleString()}` : '—'}
-                    </td>
-                    <td style={{ padding: '1rem', textAlign: 'right', fontWeight: 600 }}>
-                      S/ {(detail.amountPaid - detail.amountReceived).toLocaleString()}
-                    </td>
-                    <td style={{ padding: '1rem', textAlign: 'right' }}>
-                      S/ {detail.expectedShare.toLocaleString()}
-                    </td>
-                    <td style={{
-                      padding: '1rem',
-                      textAlign: 'right',
-                      fontWeight: 600,
-                      color: detail.balance >= 0 ? 'var(--primary)' : 'var(--accent)'
-                    }}>
-                      {detail.balance >= 0 ? '+' : ''}S/ {detail.balance.toLocaleString()}
-                    </td>
-                    <td style={{ padding: '1rem', textAlign: 'center' }}>
-                      {detail.balance > 0 ? (
-                        <span style={{ color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem' }}>
-                          <CheckCircle size={18} />
-                          Le deben
+                {summary.participants.map(p => (
+                  <tr key={p.participantId} className="border-b border-border last:border-0 hover:bg-surface-raised transition-colors">
+                    <td className="py-4 pl-5 pr-4">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-sm text-text">{p.participantName}</span>
+                        <span className="text-xs font-medium text-text-secondary bg-surface-raised px-1.5 py-0.5 rounded border border-border">
+                          {p.percentage}%
                         </span>
-                      ) : detail.balance < 0 ? (
-                        <span style={{ color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem' }}>
-                          <XCircle size={18} />
-                          Debe
+                      </div>
+                    </td>
+                    <td className="py-4 px-4 text-right tabular-nums text-sm text-text-secondary">
+                      S/ {fmt(p.expectedShare)}
+                    </td>
+                    <td className="py-4 px-4 text-right tabular-nums text-sm font-medium text-text">
+                      S/ {fmt(p.amountPaid)}
+                    </td>
+                    <td className={`py-4 px-4 text-right tabular-nums text-sm ${p.amountReceived > 0 ? 'font-medium text-income' : 'text-text-muted'}`}>
+                      {p.amountReceived > 0 ? `S/ ${fmt(p.amountReceived)}` : '—'}
+                    </td>
+                    <td className="py-4 px-4 text-right tabular-nums text-sm text-text">
+                      S/ {fmt(p.amountPaid - p.amountReceived)}
+                    </td>
+                    <td className={`py-4 px-4 text-right tabular-nums text-sm font-bold ${
+                      p.balance > 0 ? 'text-income' : p.balance < 0 ? 'text-expense' : 'text-text-muted'
+                    }`}>
+                      {p.balance > 0 ? '+' : ''}S/ {fmt(p.balance)}
+                    </td>
+                    <td className="py-4 px-5 text-center">
+                      {p.balance > 0 ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-primary-subtle text-primary">
+                          <CheckCircle size={11} /> Le deben
+                        </span>
+                      ) : p.balance < 0 ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-expense-subtle text-expense">
+                          <XCircle size={11} /> Debe
                         </span>
                       ) : (
-                        <span style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem' }}>
-                          <CheckCircle size={18} />
-                          En cero
+                        <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-surface-raised text-text-muted">
+                          <CheckCircle size={11} /> En cero
                         </span>
                       )}
                     </td>
@@ -306,9 +310,10 @@ export default function Reimbursements() {
               </tbody>
             </table>
           </div>
-        )}
-      </div>
+
+        </div>
+      )}
+
     </div>
   );
 }
-

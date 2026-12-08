@@ -71,7 +71,7 @@ class CardInstallmentService:
         if paid is not None:
             query = query.filter(CardInstallment.paid == paid)
 
-        return query.offset(skip).limit(limit).all()
+        return query.join(Transaction).order_by(Transaction.date.desc()).offset(skip).limit(limit).all()
 
     @staticmethod
     def update(db: Session, installment_id: UUID, installment_data: CardInstallmentUpdate) -> CardInstallment:
